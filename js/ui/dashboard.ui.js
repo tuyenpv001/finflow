@@ -1,0 +1,844 @@
+import {
+  TRANSACTION_TYPES,
+  DEFAULT_WALLETS,
+  DEFAULT_CATEGORIES,
+  calculateDashboardMetrics,
+  groupTransactionsByDate,
+  calculateCategoryBreakdown,
+} from '../rules/finance.rules.js';
+import {
+  formatCurrencyVND,
+  splitCurrencyDisplayParts,
+  getCurrentMonthKey,
+  formatVietnameseDateHeading,
+  formatMonthLabel,
+} from '../rules/format.rules.js';
+
+let isBalanceHidden = false;
+let fallbackMonthKey = '';
+let filterType = 'all';
+let filterWalletId = 'all';
+let searchQuery = '';
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function refreshLucideIcons() {
+  if (typeof window !== 'undefined' && window.lucide && typeof window.lucide.createIcons === 'function') {
+    window.lucide.createIcons();
+  }
+}
+
+function shiftMonthKey(monthKey, delta) {
+  const match = /^(\d{4})-(\d{2})$/.exec(String(monthKey || ''));
+  if (!match) {
+    const now = new Date();
+    const shifted = new Date(now.getFullYear(), now.getMonth() + delta, 1);
+    return getCurrentMonthKey(shifted);
+  }
+  const year = Number(match[1]);
+  const monthIndex = Number(match[2]) - 1;
+  const shifted = new Date(year, monthIndex + delta, 1);
+  return getCurrentMonthKey(shifted);
+}
+
+function resolveColorStyle(color, chartHex) {
+  const rawColor = typeof color === 'string' ? color.trim() : '';
+  const rawHex = typeof chartHex === 'string' ? chartHex.trim() : '';
+
+  if (rawHex.startsWith('#')) {
+    return {
+      badgeClass: '',
+      badgeStyle: `background-color: ${rawHex}1a; color: ${rawHex};`,
+      barStyle: `background-color: ${rawHex};`,
+    };
+  }
+
+  if (rawColor.startsWith('#')) {
+    return {
+      badgeClass: '',
+      badgeStyle: `background-color: ${rawColor}1a; color: ${rawColor};`,
+      barStyle: `background-color: ${rawColor};`,
+    };
+  }
+
+  if (rawColor) {
+    return {
+      badgeClass: rawColor,
+      badgeStyle: '',
+      barStyle: 'background-color: #4f46e5;',
+    };
+  }
+
+  return {
+    badgeClass: 'bg-slate-100 text-slate-600',
+    badgeStyle: '',
+    barStyle: 'background-color: #64748b;',
+  };
+}
+
+function resolveCategory(catOrId, categoryMap, fallbackType) {
+  if (catOrId && typeof catOrId === 'object') {
+    const id = catOrId.id || '';
+    const mapped = id ? categoryMap.get(id) : null;
+    return {
+      id: id || mapped?.id || 'other',
+      name: catOrId.name || mapped?.name || 'Khác',
+      icon: catOrId.icon || mapped?.icon || 'tag',
+      color: catOrId.color || mapped?.color || '',
+      chartHex: catOrId.chartHex || mapped?.chartHex || '',
+      type: catOrId.type || mapped?.type || fallbackType || TRANSACTION_TYPES.EXPENSE,
+    };
+  }
+
+  const key = typeof catOrId === 'string' ? catOrId : '';
+  const mapped = key ? categoryMap.get(key) : null;
+  if (mapped) {
+    return mapped;
+  }
+
+  return {
+    id: key || 'other',
+    name: key || 'Khác',
+    icon: fallbackType === TRANSACTION_TYPES.INCOME ? 'arrow-down-left' : 'tag',
+    color: '',
+    chartHex: fallbackType === TRANSACTION_TYPES.INCOME ? '#10b981' : '#64748b',
+    type: fallbackType || TRANSACTION_TYPES.EXPENSE,
+  };
+}
+
+function resolveWallet(walletOrId, walletMap) {
+  if (walletOrId && typeof walletOrId === 'object') {
+    const id = walletOrId.id || '';
+    const mapped = id ? walletMap.get(id) : null;
+    return {
+      id: id || mapped?.id || 'default',
+      name: walletOrId.name || mapped?.name || 'Ví tiền',
+      icon: walletOrId.icon || mapped?.icon || 'wallet',
+      color: walletOrId.color || mapped?.color || '#4f46e5',
+    };
+  }
+
+  const key = typeof walletOrId === 'string' ? walletOrId : '';
+  const mapped = key ? walletMap.get(key) : null;
+  if (mapped) {
+    return mapped;
+  }
+
+  return {
+    id: key || 'default',
+    name: key || 'Ví tiền',
+    icon: 'wallet',
+    color: '#4f46e5',
+  };
+}
+
+function computeWalletBalances(wallets, transactions) {
+  const balances = new Map();
+  for (const wallet of wallets) {
+    const initial = Number(wallet?.initialBalance) || 0;
+    balances.set(wallet.id, initial);
+  }
+
+  for (const tx of transactions) {
+    if (!tx) continue;
+    const wId = typeof tx.walletId === 'string'
+      ? tx.walletId
+      : (typeof tx.wallet === 'string' ? tx.wallet : tx.wallet?.id);
+    if (!wId || !balances.has(wId)) continue;
+
+    const amount = Number(tx.amount) || 0;
+    const prev = balances.get(wId) || 0;
+    if (tx.type === TRANSACTION_TYPES.INCOME) {
+      balances.set(wId, prev + amount);
+    } else if (tx.type === TRANSACTION_TYPES.EXPENSE) {
+      balances.set(wId, prev - amount);
+    }
+  }
+
+  return balances;
+}
+
+function formatMaskedAmount(formattedStr, hidden) {
+  return hidden ? '••••••••' : formattedStr;
+}
+
+function getTxCategoryId(tx) {
+  if (typeof tx?.categoryId === 'string') return tx.categoryId;
+  if (typeof tx?.category === 'string') return tx.category;
+  return tx?.category?.id || '';
+}
+
+function getTxWalletId(tx) {
+  if (typeof tx?.walletId === 'string') return tx.walletId;
+  if (typeof tx?.wallet === 'string') return tx.wallet;
+  return tx?.wallet?.id || '';
+}
+
+function renderBalancePartsHtml(amount, hidden) {
+  if (hidden) {
+    return '<span class="tracking-widest">••••••••</span><span class="ml-1.5 text-lg font-medium opacity-80">₫</span>';
+  }
+  const numericAmount = Number(amount) || 0;
+  const isNegative = numericAmount < 0;
+  const parts = splitCurrencyDisplayParts(Math.abs(numericAmount));
+  const numberPart = escapeHtml(parts?.numberPart ?? '0');
+  const symbolPart = escapeHtml(parts?.symbolPart ?? '₫');
+  return `${isNegative ? '<span>-</span>' : ''}<span>${numberPart}</span><span class="ml-1.5 text-lg font-semibold opacity-85">${symbolPart}</span>`;
+}
+
+export function renderDashboardView(container, state = {}, callbacks = {}) {
+  if (!container) return;
+
+  const transactions = Array.isArray(state?.transactions) ? state.transactions : [];
+  const categories = Array.isArray(state?.categories) && state.categories.length
+    ? state.categories
+    : DEFAULT_CATEGORIES;
+  const wallets = Array.isArray(state?.wallets) && state.wallets.length
+    ? state.wallets
+    : DEFAULT_WALLETS;
+
+  const categoryMap = new Map(categories.map((c) => [c.id, c]));
+  const walletMap = new Map(wallets.map((w) => [w.id, w]));
+
+  const currentRealMonth = getCurrentMonthKey(new Date());
+  if (!fallbackMonthKey) {
+    fallbackMonthKey = state?.selectedMonth || state?.currentMonth || currentRealMonth;
+  }
+  const activeMonthKey = state?.selectedMonth || state?.currentMonth || fallbackMonthKey;
+
+  const metrics = calculateDashboardMetrics(transactions, activeMonthKey) || {
+    totalBalance: 0,
+    monthlyIncome: 0,
+    monthlyExpense: 0,
+    savingRate: 0,
+  };
+
+  const walletBalances = computeWalletBalances(wallets, transactions);
+  const expenseBreakdown = calculateCategoryBreakdown(
+    transactions,
+    TRANSACTION_TYPES.EXPENSE,
+    activeMonthKey
+  ) || [];
+  const topBreakdown = expenseBreakdown.slice(0, 4);
+
+  const addCallback =
+    callbacks.onAddTransaction || callbacks.onOpenAddModal || callbacks.onCreateTransaction;
+  const editCallback =
+    callbacks.onEditTransaction || callbacks.onSelectTransaction;
+  const deleteCallback = callbacks.onDeleteTransaction;
+
+  const isViewingCurrentMonth = activeMonthKey === currentRealMonth;
+  const savingRateDisplay = Number.isFinite(Number(metrics.savingRate))
+    ? Math.round(Number(metrics.savingRate))
+    : 0;
+
+  container.innerHTML = `
+    <div class="space-y-5 pb-24">
+      <!-- Month Selector -->
+      <div class="flex items-center justify-between gap-2 bg-white border border-slate-200/80 rounded-2xl px-3 py-2.5 shadow-sm">
+        <button
+          type="button"
+          data-action="prev-month"
+          aria-label="Tháng trước"
+          class="w-9 h-9 rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100 active:scale-95 transition"
+        >
+          <i data-lucide="chevron-left" class="w-5 h-5"></i>
+        </button>
+
+        <div class="flex items-center gap-2">
+          <i data-lucide="calendar" class="w-4 h-4 text-indigo-600"></i>
+          <span class="text-sm font-semibold text-slate-800">${escapeHtml(formatMonthLabel(activeMonthKey))}</span>
+          ${
+            !isViewingCurrentMonth
+              ? `<button
+                  type="button"
+                  data-action="current-month"
+                  class="ml-1 text-xs font-medium px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition"
+                >Tháng này</button>`
+              : ''
+          }
+        </div>
+
+        <button
+          type="button"
+          data-action="next-month"
+          aria-label="Tháng sau"
+          class="w-9 h-9 rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100 active:scale-95 transition"
+        >
+          <i data-lucide="chevron-right" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Hero Balance Card -->
+      <section class="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-600 via-indigo-700 to-slate-900 text-white p-5 shadow-lg shadow-indigo-500/20">
+        <div class="flex items-center justify-between gap-3">
+          <span class="text-xs font-medium uppercase tracking-wider text-indigo-100/80">Tổng số dư</span>
+          <button
+            type="button"
+            data-action="toggle-balance"
+            aria-label="${isBalanceHidden ? 'Hiện số dư' : 'Ẩn số dư'}"
+            class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition"
+          >
+            <i data-lucide="${isBalanceHidden ? 'eye-off' : 'eye'}" class="w-4 h-4 text-white"></i>
+          </button>
+        </div>
+
+        <div class="mt-2 flex items-baseline tabular-nums text-3xl sm:text-4xl font-bold tracking-tight">
+          ${renderBalancePartsHtml(metrics.totalBalance, isBalanceHidden)}
+        </div>
+
+        <div class="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 text-xs font-medium text-indigo-100">
+          <i data-lucide="piggy-bank" class="w-3.5 h-3.5"></i>
+          <span>Tỷ lệ tiết kiệm: ${savingRateDisplay}%</span>
+        </div>
+
+        <div class="mt-5 grid grid-cols-2 gap-3">
+          <div class="rounded-2xl bg-white/10 backdrop-blur-sm px-3.5 py-3 border border-white/10">
+            <div class="flex items-center gap-1.5 text-xs text-emerald-200 font-medium">
+              <span class="w-5 h-5 rounded-full bg-emerald-400/20 flex items-center justify-center">
+                <i data-lucide="arrow-down-left" class="w-3.5 h-3.5 text-emerald-300"></i>
+              </span>
+              <span>Thu nhập</span>
+            </div>
+            <p class="mt-1.5 text-base sm:text-lg font-bold tabular-nums text-white truncate">
+              ${escapeHtml(formatMaskedAmount(formatCurrencyVND(metrics.monthlyIncome || 0), isBalanceHidden))}
+            </p>
+          </div>
+
+          <div class="rounded-2xl bg-white/10 backdrop-blur-sm px-3.5 py-3 border border-white/10">
+            <div class="flex items-center gap-1.5 text-xs text-rose-200 font-medium">
+              <span class="w-5 h-5 rounded-full bg-rose-400/20 flex items-center justify-center">
+                <i data-lucide="arrow-up-right" class="w-3.5 h-3.5 text-rose-300"></i>
+              </span>
+              <span>Chi tiêu</span>
+            </div>
+            <p class="mt-1.5 text-base sm:text-lg font-bold tabular-nums text-white truncate">
+              ${escapeHtml(formatMaskedAmount(formatCurrencyVND(metrics.monthlyExpense || 0), isBalanceHidden))}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Wallets Strip -->
+      <section class="space-y-2.5">
+        <div class="flex items-center justify-between px-0.5">
+          <h2 class="text-sm font-semibold text-slate-800">Ví của bạn</h2>
+          ${
+            filterWalletId !== 'all'
+              ? `<button
+                  type="button"
+                  data-action="clear-wallet-filter"
+                  class="text-xs font-medium text-indigo-600 hover:text-indigo-700"
+                >Hiện tất cả ví</button>`
+              : ''
+          }
+        </div>
+        <div class="flex gap-2.5 overflow-x-auto pb-1 no-scrollbar" id="dashboard-wallets-strip">
+          ${wallets
+            .map((wallet) => {
+              const isSelected = filterWalletId === wallet.id;
+              const style = resolveColorStyle(wallet.color, wallet.color);
+              const balance = walletBalances.get(wallet.id) || 0;
+              return `
+                <button
+                  type="button"
+                  data-wallet-id="${escapeHtml(wallet.id)}"
+                  class="shrink-0 min-w-[144px] text-left rounded-2xl p-3 border transition ${
+                    isSelected
+                      ? 'bg-indigo-50/70 border-indigo-500 ring-2 ring-indigo-500/20 shadow-sm'
+                      : 'bg-white border-slate-200/80 hover:border-slate-300 shadow-sm'
+                  }"
+                >
+                  <div class="flex items-center gap-2">
+                    <span class="w-8 h-8 rounded-xl flex items-center justify-center ${escapeHtml(style.badgeClass)}" style="${escapeHtml(style.badgeStyle)}">
+                      <i data-lucide="${escapeHtml(wallet.icon || 'wallet')}" class="w-4 h-4"></i>
+                    </span>
+                    <span class="text-xs font-medium text-slate-600 truncate">${escapeHtml(wallet.name)}</span>
+                  </div>
+                  <p class="mt-2 text-sm font-bold tabular-nums text-slate-900 truncate">
+                    ${escapeHtml(formatMaskedAmount(formatCurrencyVND(balance), isBalanceHidden))}
+                  </p>
+                </button>
+              `;
+            })
+            .join('')}
+        </div>
+      </section>
+
+      <!-- Top Expense Breakdown -->
+      ${
+        topBreakdown.length > 0
+          ? `
+            <section class="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm space-y-3">
+              <div class="flex items-center justify-between">
+                <h2 class="text-sm font-semibold text-slate-800">Chi tiêu nổi bật</h2>
+                ${
+                  typeof callbacks.onNavigate === 'function'
+                    ? `<button
+                        type="button"
+                        data-action="go-report"
+                        class="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:text-indigo-700"
+                      >
+                        <span>Chi tiết</span>
+                        <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+                      </button>`
+                    : ''
+                }
+              </div>
+
+              <div class="space-y-3">
+                ${topBreakdown
+                  .map((item) => {
+                    const cat = resolveCategory(
+                      item.category ?? item.categoryId,
+                      categoryMap,
+                      TRANSACTION_TYPES.EXPENSE
+                    );
+                    const pct = Math.max(0, Math.min(100, Math.round(Number(item.percentage) || 0)));
+                    const style = resolveColorStyle(cat.color, cat.chartHex);
+                    return `
+                      <div class="space-y-1.5">
+                        <div class="flex items-center justify-between gap-2 text-xs">
+                          <div class="flex items-center gap-2 min-w-0">
+                            <span class="w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${escapeHtml(style.badgeClass)}" style="${escapeHtml(style.badgeStyle)}">
+                              <i data-lucide="${escapeHtml(cat.icon)}" class="w-3.5 h-3.5"></i>
+                            </span>
+                            <span class="font-medium text-slate-700 truncate">${escapeHtml(cat.name)}</span>
+                            <span class="text-slate-400 tabular-nums">${pct}%</span>
+                          </div>
+                          <span class="font-semibold text-slate-900 tabular-nums shrink-0">
+                            ${escapeHtml(formatMaskedAmount(formatCurrencyVND(item.amount || 0), isBalanceHidden))}
+                          </span>
+                        </div>
+                        <div class="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                          <div class="h-full rounded-full transition-all duration-300" style="width: ${pct}%; ${escapeHtml(style.barStyle)}"></div>
+                        </div>
+                      </div>
+                    `;
+                  })
+                  .join('')}
+              </div>
+            </section>
+          `
+          : ''
+      }
+
+      <!-- Transaction History Section -->
+      <section class="space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <h2 class="text-sm font-semibold text-slate-800">Lịch sử giao dịch</h2>
+            <span id="dashboard-tx-count" class="text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 tabular-nums">0</span>
+          </div>
+          ${
+            typeof addCallback === 'function'
+              ? `<button
+                  type="button"
+                  data-action="add-tx"
+                  class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm active:scale-95 transition"
+                >
+                  <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                  <span>Thêm</span>
+                </button>`
+              : ''
+          }
+        </div>
+
+        <!-- Search & Filter Controls -->
+        <div class="space-y-2.5">
+          <div class="relative">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input
+              id="dashboard-tx-search"
+              type="search"
+              value="${escapeHtml(searchQuery)}"
+              placeholder="Tìm theo ghi chú, danh mục, ví hoặc số tiền..."
+              class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition"
+            />
+          </div>
+
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-1.5" id="dashboard-type-filters">
+              <button type="button" data-filter-type="all" class="px-3 py-1.5 rounded-full text-xs font-medium transition">Tất cả</button>
+              <button type="button" data-filter-type="${escapeHtml(TRANSACTION_TYPES.EXPENSE)}" class="px-3 py-1.5 rounded-full text-xs font-medium transition">Chi tiêu</button>
+              <button type="button" data-filter-type="${escapeHtml(TRANSACTION_TYPES.INCOME)}" class="px-3 py-1.5 rounded-full text-xs font-medium transition">Thu nhập</button>
+            </div>
+            <div id="dashboard-wallet-chip"></div>
+          </div>
+        </div>
+
+        <div id="dashboard-tx-list" class="space-y-3"></div>
+      </section>
+    </div>
+  `;
+
+  const searchInput = container.querySelector('#dashboard-tx-search');
+  const txListEl = container.querySelector('#dashboard-tx-list');
+  const txCountEl = container.querySelector('#dashboard-tx-count');
+  const typeFilterContainer = container.querySelector('#dashboard-type-filters');
+  const walletChipContainer = container.querySelector('#dashboard-wallet-chip');
+  const walletsStrip = container.querySelector('#dashboard-wallets-strip');
+
+  function updateFilterControlsUI() {
+    if (typeFilterContainer) {
+      const buttons = typeFilterContainer.querySelectorAll('[data-filter-type]');
+      buttons.forEach((btn) => {
+        const typeVal = btn.getAttribute('data-filter-type');
+        const active = typeVal === filterType;
+        btn.className = active
+          ? 'px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-900 text-white shadow-sm transition'
+          : 'px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 transition';
+      });
+    }
+
+    if (walletsStrip) {
+      walletsStrip.querySelectorAll('[data-wallet-id]').forEach((card) => {
+        const wId = card.getAttribute('data-wallet-id');
+        const isSelected = wId === filterWalletId;
+        card.className = `shrink-0 min-w-[144px] text-left rounded-2xl p-3 border transition ${
+          isSelected
+            ? 'bg-indigo-50/70 border-indigo-500 ring-2 ring-indigo-500/20 shadow-sm'
+            : 'bg-white border-slate-200/80 hover:border-slate-300 shadow-sm'
+        }`;
+      });
+    }
+
+    if (walletChipContainer) {
+      if (filterWalletId !== 'all') {
+        const activeWallet = walletMap.get(filterWalletId);
+        const walletName = activeWallet ? activeWallet.name : filterWalletId;
+        walletChipContainer.innerHTML = `
+          <button
+            type="button"
+            data-action="clear-wallet-filter"
+            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-medium hover:bg-indigo-100 transition"
+          >
+            <span>Ví: ${escapeHtml(walletName)}</span>
+            <i data-lucide="x" class="w-3 h-3"></i>
+          </button>
+        `;
+      } else {
+        walletChipContainer.innerHTML = '';
+      }
+    }
+  }
+
+  function renderTransactionListSection() {
+    updateFilterControlsUI();
+    const normalizedQuery = searchQuery.trim().toLowerCase();
+
+    const filteredTransactions = transactions.filter((tx) => {
+      if (!tx) return false;
+      const dateStr = String(tx.date || '');
+      if (activeMonthKey && !dateStr.startsWith(activeMonthKey)) {
+        return false;
+      }
+      if (filterType !== 'all' && tx.type !== filterType) {
+        return false;
+      }
+      const wId = getTxWalletId(tx);
+      if (filterWalletId !== 'all' && wId !== filterWalletId) {
+        return false;
+      }
+      if (normalizedQuery) {
+        const cat = resolveCategory(tx.category ?? tx.categoryId, categoryMap, tx.type);
+        const wallet = resolveWallet(tx.wallet ?? tx.walletId, walletMap);
+        const haystack = [
+          tx.note || '',
+          cat.name || '',
+          wallet.name || '',
+          String(tx.amount ?? ''),
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(normalizedQuery)) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    if (txCountEl) {
+      txCountEl.textContent = String(filteredTransactions.length);
+    }
+
+    if (!txListEl) return;
+
+    const hasActiveFilter =
+      filterType !== 'all' || filterWalletId !== 'all' || normalizedQuery.length > 0;
+
+    if (filteredTransactions.length === 0) {
+      txListEl.innerHTML = `
+        <div class="bg-white border border-dashed border-slate-200 rounded-2xl p-8 text-center space-y-3">
+          <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+            <i data-lucide="receipt" class="w-6 h-6"></i>
+          </div>
+          <div class="space-y-1">
+            <p class="text-sm font-semibold text-slate-700">
+              ${hasActiveFilter ? 'Không tìm thấy giao dịch phù hợp' : 'Chưa có giao dịch trong tháng này'}
+            </p>
+            <p class="text-xs text-slate-500">
+              ${
+                hasActiveFilter
+                  ? 'Thử thay đổi bộ lọc hoặc từ khóa tìm kiếm.'
+                  : 'Ghi lại khoản thu hoặc chi đầu tiên để theo dõi dòng tiền.'
+              }
+            </p>
+          </div>
+          ${
+            hasActiveFilter
+              ? `<button
+                  type="button"
+                  data-action="reset-filters"
+                  class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
+                >Xóa bộ lọc</button>`
+              : typeof addCallback === 'function'
+                ? `<button
+                    type="button"
+                    data-action="add-tx"
+                    class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition"
+                  >
+                    <i data-lucide="plus" class="w-4 h-4"></i>
+                    <span>Thêm giao dịch</span>
+                  </button>`
+                : ''
+          }
+        </div>
+      `;
+      refreshLucideIcons();
+      return;
+    }
+
+    const groups = groupTransactionsByDate(filteredTransactions) || [];
+    const txById = new Map(filteredTransactions.map((tx) => [String(tx.id), tx]));
+
+    txListEl.innerHTML = groups
+      .map((group) => {
+        const headingText = group.heading || formatVietnameseDateHeading(group.date);
+        const dailyTotal = Number(group.dailyTotal) || 0;
+        const dailySign = dailyTotal > 0 ? '+' : dailyTotal < 0 ? '-' : '';
+        const dailyColor =
+          dailyTotal > 0 ? 'text-emerald-600' : dailyTotal < 0 ? 'text-rose-600' : 'text-slate-500';
+        const items = Array.isArray(group.items) ? group.items : [];
+
+        return `
+          <div class="bg-white border border-slate-200/80 rounded-2xl shadow-sm overflow-hidden">
+            <div class="px-4 py-2.5 bg-slate-50/80 border-b border-slate-100 flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold text-slate-600">${escapeHtml(headingText)}</span>
+              <span class="text-xs font-bold tabular-nums ${dailyColor}">
+                ${escapeHtml(
+                  isBalanceHidden
+                    ? '••••••••'
+                    : `${dailySign}${formatCurrencyVND(Math.abs(dailyTotal))}`
+                )}
+              </span>
+            </div>
+            <div class="divide-y divide-slate-100">
+              ${items
+                .map((tx) => {
+                  const cat = resolveCategory(
+                    tx.category ?? getTxCategoryId(tx),
+                    categoryMap,
+                    tx.type
+                  );
+                  const wallet = resolveWallet(tx.wallet ?? getTxWalletId(tx), walletMap);
+                  const style = resolveColorStyle(cat.color, cat.chartHex);
+                  const isIncome = tx.type === TRANSACTION_TYPES.INCOME;
+                  const amountPrefix = isIncome ? '+' : '-';
+                  const amountColor = isIncome ? 'text-emerald-600' : 'text-rose-600';
+                  const noteText = (tx.note || '').trim();
+                  const subtitle = noteText ? `${noteText} • ${wallet.name}` : wallet.name;
+
+                  return `
+                    <div
+                      data-tx-id="${escapeHtml(tx.id)}"
+                      class="group px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50/70 transition cursor-pointer"
+                    >
+                      <div class="flex items-center gap-3 min-w-0">
+                        <span class="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${escapeHtml(style.badgeClass)}" style="${escapeHtml(style.badgeStyle)}">
+                          <i data-lucide="${escapeHtml(cat.icon)}" class="w-5 h-5"></i>
+                        </span>
+                        <div class="min-w-0">
+                          <p class="text-sm font-semibold text-slate-800 truncate">${escapeHtml(cat.name)}</p>
+                          <p class="text-xs text-slate-500 truncate">${escapeHtml(subtitle)}</p>
+                        </div>
+                      </div>
+
+                      <div class="flex items-center gap-2 shrink-0">
+                        <span class="text-sm font-bold tabular-nums ${amountColor}">
+                          ${escapeHtml(
+                            isBalanceHidden
+                              ? '••••••••'
+                              : `${amountPrefix}${formatCurrencyVND(Math.abs(Number(tx.amount) || 0))}`
+                          )}
+                        </span>
+                        <div class="flex items-center gap-1">
+                          ${
+                            typeof editCallback === 'function'
+                              ? `<button
+                                  type="button"
+                                  data-action="edit-tx"
+                                  data-tx-id="${escapeHtml(tx.id)}"
+                                  aria-label="Sửa giao dịch"
+                                  class="w-7 h-7 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 flex items-center justify-center transition"
+                                >
+                                  <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                                </button>`
+                              : ''
+                          }
+                          ${
+                            typeof deleteCallback === 'function'
+                              ? `<button
+                                  type="button"
+                                  data-action="delete-tx"
+                                  data-tx-id="${escapeHtml(tx.id)}"
+                                  aria-label="Xóa giao dịch"
+                                  class="w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition"
+                                >
+                                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                                </button>`
+                              : ''
+                          }
+                        </div>
+                      </div>
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    txListEl.onclick = (event) => {
+      const resetBtn = event.target.closest('[data-action="reset-filters"]');
+      if (resetBtn) {
+        filterType = 'all';
+        filterWalletId = 'all';
+        searchQuery = '';
+        if (searchInput) searchInput.value = '';
+        renderTransactionListSection();
+        return;
+      }
+
+      const addEmptyBtn = event.target.closest('[data-action="add-tx"]');
+      if (addEmptyBtn && typeof addCallback === 'function') {
+        addCallback();
+        return;
+      }
+
+      const deleteBtn = event.target.closest('[data-action="delete-tx"]');
+      if (deleteBtn) {
+        event.stopPropagation();
+        const txId = deleteBtn.getAttribute('data-tx-id');
+        const tx = txById.get(String(txId));
+        if (typeof deleteCallback === 'function') {
+          deleteCallback(tx?.id ?? txId, tx);
+        }
+        return;
+      }
+
+      const editBtn = event.target.closest('[data-action="edit-tx"]');
+      if (editBtn) {
+        event.stopPropagation();
+        const txId = editBtn.getAttribute('data-tx-id');
+        const tx = txById.get(String(txId));
+        if (tx && typeof editCallback === 'function') {
+          editCallback(tx);
+        }
+        return;
+      }
+
+      const row = event.target.closest('[data-tx-id]');
+      if (row) {
+        const txId = row.getAttribute('data-tx-id');
+        const tx = txById.get(String(txId));
+        if (tx && typeof editCallback === 'function') {
+          editCallback(tx);
+        }
+      }
+    };
+
+    refreshLucideIcons();
+  }
+
+  function handleMonthChange(nextMonthKey) {
+    fallbackMonthKey = nextMonthKey;
+    if (typeof callbacks.onMonthChange === 'function') {
+      callbacks.onMonthChange(nextMonthKey);
+    } else {
+      renderDashboardView(container, { ...state, selectedMonth: nextMonthKey }, callbacks);
+    }
+  }
+
+  container.querySelector('[data-action="prev-month"]')?.addEventListener('click', () => {
+    handleMonthChange(shiftMonthKey(activeMonthKey, -1));
+  });
+
+  container.querySelector('[data-action="next-month"]')?.addEventListener('click', () => {
+    handleMonthChange(shiftMonthKey(activeMonthKey, 1));
+  });
+
+  container.querySelector('[data-action="current-month"]')?.addEventListener('click', () => {
+    handleMonthChange(currentRealMonth);
+  });
+
+  container.querySelector('[data-action="toggle-balance"]')?.addEventListener('click', () => {
+    isBalanceHidden = !isBalanceHidden;
+    renderDashboardView(container, state, callbacks);
+  });
+
+  container.querySelector('[data-action="go-report"]')?.addEventListener('click', () => {
+    callbacks.onNavigate?.('report');
+  });
+
+  container.querySelector('[data-action="add-tx"]')?.addEventListener('click', () => {
+    addCallback?.();
+  });
+
+  container.querySelectorAll('[data-action="clear-wallet-filter"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      filterWalletId = 'all';
+      renderTransactionListSection();
+    });
+  });
+
+  walletsStrip?.addEventListener('click', (event) => {
+    const card = event.target.closest('[data-wallet-id]');
+    if (!card) return;
+    const clickedId = card.getAttribute('data-wallet-id');
+    filterWalletId = filterWalletId === clickedId ? 'all' : clickedId;
+    renderTransactionListSection();
+  });
+
+  typeFilterContainer?.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-filter-type]');
+    if (!btn) return;
+    filterType = btn.getAttribute('data-filter-type') || 'all';
+    renderTransactionListSection();
+  });
+
+  walletChipContainer?.addEventListener('click', (event) => {
+    const clearBtn = event.target.closest('[data-action="clear-wallet-filter"]');
+    if (!clearBtn) return;
+    filterWalletId = 'all';
+    renderTransactionListSection();
+  });
+
+  searchInput?.addEventListener('input', (event) => {
+    searchQuery = event.target.value || '';
+    renderTransactionListSection();
+  });
+
+  renderTransactionListSection();
+  refreshLucideIcons();
+}
+
