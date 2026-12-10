@@ -113,24 +113,24 @@ function renderGatekeeperCardShell({ badge, title, subtitle, bodyHtml }) {
         <div class="w-full max-w-md mx-auto">
             <!-- Brand Header -->
             <div class="flex flex-col items-center text-center mb-5">
-                <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-lg shadow-emerald-600/20 mb-3">
+                <div class="w-12 h-12 rounded-[6px] bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-lg shadow-emerald-600/20 mb-3">
                     <i data-lucide="shield-check" class="w-6 h-6"></i>
                 </div>
-                <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/90 border border-slate-200/80 shadow-xs text-[11px] font-semibold text-slate-600 mb-2">
+                <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] bg-white/90 border border-slate-200/80 shadow-xs text-[13px] font-semibold text-slate-600 mb-2">
                     <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                     <span>${escapeHtml(badge)}</span>
                 </div>
                 <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">${escapeHtml(title)}</h1>
-                <p class="text-xs sm:text-sm text-slate-500 mt-1 max-w-sm leading-relaxed">${escapeHtml(subtitle)}</p>
+                <p class="text-[15px] text-slate-500 mt-1 max-w-sm leading-relaxed">${escapeHtml(subtitle)}</p>
             </div>
 
             <!-- Main Card -->
-            <div data-auth-card class="bg-white rounded-3xl border border-slate-200/90 shadow-soft p-5 sm:p-7">
+            <div data-auth-card class="bg-white rounded-[6px] border border-slate-200/90 shadow-soft p-4 sm:p-6">
                 ${bodyHtml}
             </div>
 
             <!-- Security Footer -->
-            <p class="mt-4 text-center text-[11px] text-slate-400 flex items-center justify-center gap-1.5">
+            <p class="mt-4 text-center text-[13px] text-slate-400 flex items-center justify-center gap-1.5">
                 <i data-lucide="cloud" class="w-3.5 h-3.5 text-slate-400"></i>
                 <span>Xác thực bảo mật qua Supabase Auth &amp; PostgreSQL RLS</span>
             </p>
@@ -237,22 +237,22 @@ export function mountAuthGatekeeper(options = {}) {
             subtitle:
                 'Vui lòng điền SUPABASE_URL và SUPABASE_ANON_KEY để kích hoạt xác thực và đồng bộ dữ liệu.',
             bodyHtml: `
-                <div class="space-y-4 text-xs sm:text-sm text-slate-700">
-                    <div class="rounded-2xl bg-amber-50 border border-amber-200 p-4 text-amber-900 space-y-2">
+                <div class="space-y-4 text-[15px] text-slate-700">
+                    <div class="rounded-[6px] bg-amber-50 border border-amber-200 p-4 text-amber-900 space-y-2">
                         <p class="font-semibold flex items-center gap-2">
                             <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-600 shrink-0"></i>
                             <span>Chưa thiết lập khóa Supabase</span>
                         </p>
-                        <p class="text-xs leading-relaxed">
-                            Mở tệp <code class="px-1.5 py-0.5 rounded bg-amber-100 font-mono">js/config/supabase.config.js</code>
-                            và điền <code class="px-1.5 py-0.5 rounded bg-amber-100 font-mono">SUPABASE_URL</code> cùng
-                            <code class="px-1.5 py-0.5 rounded bg-amber-100 font-mono">SUPABASE_ANON_KEY</code> từ Supabase Dashboard.
+                        <p class="text-[13px] leading-relaxed">
+                            Mở tệp <code class="px-1.5 py-0.5 rounded-[6px] bg-amber-100 font-mono">js/config/supabase.config.js</code>
+                            và điền <code class="px-1.5 py-0.5 rounded-[6px] bg-amber-100 font-mono">SUPABASE_URL</code> cùng
+                            <code class="px-1.5 py-0.5 rounded-[6px] bg-amber-100 font-mono">SUPABASE_ANON_KEY</code> từ Supabase Dashboard.
                         </p>
                     </div>
                     <button
                         type="button"
                         data-retry-config
-                        class="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition"
+                        class="w-full min-h-[44px] h-12 py-2.5 px-4 rounded-[6px] bg-slate-900 hover:bg-slate-800 active:scale-95 text-white text-base font-semibold transition"
                     >
                         Kiểm tra lại
                     </button>
@@ -271,12 +271,12 @@ export function mountAuthGatekeeper(options = {}) {
             subtitle: `Chúng tôi đã gửi liên kết kích hoạt tài khoản tới ${email}.`,
             bodyHtml: `
                 <div class="space-y-4">
-                    <div class="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-xs text-emerald-900 space-y-2 leading-relaxed">
+                    <div class="rounded-[6px] bg-emerald-50 border border-emerald-200 p-4 text-[15px] text-emerald-900 space-y-2 leading-relaxed">
                         <p class="font-semibold flex items-center gap-2">
                             <i data-lucide="mail-check" class="w-4 h-4 text-emerald-600 shrink-0"></i>
                             <span>Đăng ký tài khoản thành công</span>
                         </p>
-                        <p>
+                        <p class="text-[13px]">
                             Vui lòng mở email xác nhận từ Supabase và bấm vào liên kết kích hoạt, sau đó quay lại đăng nhập để bắt đầu sử dụng FinFlow.
                         </p>
                     </div>
@@ -284,7 +284,7 @@ export function mountAuthGatekeeper(options = {}) {
                     <button
                         type="button"
                         id="btn-back-login-after-signup"
-                        class="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm transition"
+                        class="w-full min-h-[44px] h-12 inline-flex items-center justify-center gap-2 py-3 px-4 rounded-[6px] bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-base font-semibold shadow-sm transition"
                     >
                         <i data-lucide="log-in" class="w-4 h-4"></i>
                         <span>Chuyển sang Đăng nhập</span>
@@ -304,13 +304,13 @@ export function mountAuthGatekeeper(options = {}) {
     };
 
     const renderAuthTabsHtml = (activeTab) => `
-        <div class="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-slate-100 mb-5" role="tablist">
+        <div class="grid grid-cols-2 gap-1.5 p-1 rounded-[6px] bg-slate-100 mb-5" role="tablist">
             <button
                 type="button"
                 role="tab"
                 data-auth-tab="login"
                 aria-selected="${activeTab === 'login' ? 'true' : 'false'}"
-                class="py-2 px-3 rounded-xl text-xs font-bold transition ${
+                class="min-h-[44px] h-11 py-2 px-3 rounded-[6px] text-[15px] font-bold active:scale-95 transition ${
                     activeTab === 'login'
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-500 hover:text-slate-800'
@@ -323,7 +323,7 @@ export function mountAuthGatekeeper(options = {}) {
                 role="tab"
                 data-auth-tab="register"
                 aria-selected="${activeTab === 'register' ? 'true' : 'false'}"
-                class="py-2 px-3 rounded-xl text-xs font-bold transition ${
+                class="min-h-[44px] h-11 py-2 px-3 rounded-[6px] text-[15px] font-bold active:scale-95 transition ${
                     activeTab === 'register'
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-500 hover:text-slate-800'
@@ -362,7 +362,7 @@ export function mountAuthGatekeeper(options = {}) {
                 <div class="space-y-4">
                     ${
                         currentNotice
-                            ? `<div class="rounded-2xl bg-sky-50 border border-sky-200 px-3.5 py-2.5 text-xs font-medium text-sky-800 flex items-start gap-2">
+                            ? `<div class="rounded-[6px] bg-sky-50 border border-sky-200 px-3.5 py-2.5 text-[13px] font-medium text-sky-800 flex items-start gap-2">
                                    <i data-lucide="info" class="w-4 h-4 text-sky-600 shrink-0 mt-0.5"></i>
                                    <span>${escapeHtml(currentNotice)}</span>
                                </div>`
@@ -371,7 +371,7 @@ export function mountAuthGatekeeper(options = {}) {
 
                     ${
                         legacyDetected
-                            ? `<div class="rounded-2xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs text-emerald-900 flex items-start gap-2">
+                            ? `<div class="rounded-[6px] bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-[13px] text-emerald-900 flex items-start gap-2">
                                    <i data-lucide="hard-drive-upload" class="w-4 h-4 text-emerald-600 shrink-0 mt-0.5"></i>
                                    <span>Phát hiện dữ liệu cũ trên trình duyệt này — bạn có thể đồng bộ lên Cloud sau khi đăng nhập.</span>
                                </div>`
@@ -380,7 +380,7 @@ export function mountAuthGatekeeper(options = {}) {
 
                     <form id="ff-supabase-login-form" class="space-y-4" novalidate>
                         <div>
-                            <label for="login-email" class="block text-xs font-semibold text-slate-700 mb-1.5">
+                            <label for="login-email" class="block text-[15px] font-semibold text-slate-700 mb-1.5">
                                 Địa chỉ Email
                             </label>
                             <input
@@ -390,12 +390,12 @@ export function mountAuthGatekeeper(options = {}) {
                                 value="${escapeHtml(prefillEmail)}"
                                 placeholder="ban@example.com"
                                 autofocus
-                                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500 transition"
+                                class="w-full min-h-[44px] h-11 px-3.5 py-2.5 rounded-[6px] border border-slate-200 bg-slate-50/70 focus:bg-white text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500 transition"
                             >
                         </div>
 
                         <div>
-                            <label for="login-password" class="block text-xs font-semibold text-slate-700 mb-1.5">
+                            <label for="login-password" class="block text-[15px] font-semibold text-slate-700 mb-1.5">
                                 Mật khẩu
                             </label>
                             <div class="relative">
@@ -404,12 +404,12 @@ export function mountAuthGatekeeper(options = {}) {
                                     type="password"
                                     autocomplete="current-password"
                                     placeholder="Nhập mật khẩu"
-                                    class="w-full pl-3.5 pr-11 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500 transition"
+                                    class="w-full min-h-[44px] h-11 pl-3.5 pr-12 py-2.5 rounded-[6px] border border-slate-200 bg-slate-50/70 focus:bg-white text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500 transition"
                                 >
                                 <button
                                     type="button"
                                     data-toggle-password="login-password"
-                                    class="absolute inset-y-0 right-0 px-3 flex items-center text-slate-400 hover:text-slate-700"
+                                    class="absolute inset-y-0 right-0 w-11 min-w-[44px] rounded-[6px] flex items-center justify-center text-slate-400 hover:text-slate-700"
                                     aria-label="Hiện mật khẩu"
                                 >
                                     <i data-lucide="eye" class="w-4 h-4"></i>
@@ -417,12 +417,12 @@ export function mountAuthGatekeeper(options = {}) {
                             </div>
                         </div>
 
-                        <div id="login-error-box" class="hidden rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-medium text-rose-700"></div>
+                        <div id="login-error-box" class="hidden rounded-[6px] bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-[13px] font-medium text-rose-700"></div>
 
                         <button
                             id="btn-login-submit"
                             type="submit"
-                            class="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm font-semibold shadow-sm transition disabled:opacity-60 disabled:cursor-not-allowed"
+                            class="w-full min-h-[44px] h-12 inline-flex items-center justify-center gap-2 py-3 px-4 rounded-[6px] bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-base font-semibold shadow-sm transition disabled:opacity-60 disabled:cursor-not-allowed"
                         >
                             <i data-lucide="log-in" class="w-4 h-4"></i>
                             <span>Đăng nhập</span>
@@ -534,8 +534,8 @@ export function mountAuthGatekeeper(options = {}) {
 
                 <form id="ff-supabase-register-form" class="space-y-4" novalidate>
                     <div>
-                        <label for="register-full-name" class="block text-xs font-semibold text-slate-700 mb-1.5">
-                            Họ và tên <span class="font-normal text-slate-400">(không bắt buộc)</span>
+                        <label for="register-full-name" class="block text-[15px] font-semibold text-slate-700 mb-1.5">
+                            Họ và tên <span class="text-[13px] font-normal text-slate-400">(không bắt buộc)</span>
                         </label>
                         <input
                             id="register-full-name"
@@ -543,12 +543,12 @@ export function mountAuthGatekeeper(options = {}) {
                             maxlength="120"
                             autocomplete="name"
                             placeholder="Ví dụ: Minh Nguyễn"
-                            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500 transition"
+                            class="w-full min-h-[44px] h-11 px-3.5 py-2.5 rounded-[6px] border border-slate-200 bg-slate-50/70 focus:bg-white text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500 transition"
                         >
                     </div>
 
                     <div>
-                        <label for="register-email" class="block text-xs font-semibold text-slate-700 mb-1.5">
+                        <label for="register-email" class="block text-[15px] font-semibold text-slate-700 mb-1.5">
                             Địa chỉ Email
                         </label>
                         <input
@@ -557,12 +557,12 @@ export function mountAuthGatekeeper(options = {}) {
                             autocomplete="email"
                             value="${escapeHtml(prefillEmail)}"
                             placeholder="ban@example.com"
-                            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500 transition"
+                            class="w-full min-h-[44px] h-11 px-3.5 py-2.5 rounded-[6px] border border-slate-200 bg-slate-50/70 focus:bg-white text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500 transition"
                         >
                     </div>
 
                     <div>
-                        <label for="register-password" class="block text-xs font-semibold text-slate-700 mb-1.5">
+                        <label for="register-password" class="block text-[15px] font-semibold text-slate-700 mb-1.5">
                             Mật khẩu (tối thiểu ${SECURITY_POLICY.MIN_PASSWORD_LENGTH} ký tự)
                         </label>
                         <div class="relative">
@@ -571,12 +571,12 @@ export function mountAuthGatekeeper(options = {}) {
                                 type="password"
                                 autocomplete="new-password"
                                 placeholder="Nhập mật khẩu"
-                                class="w-full pl-3.5 pr-11 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500 transition"
+                                class="w-full min-h-[44px] h-11 pl-3.5 pr-12 py-2.5 rounded-[6px] border border-slate-200 bg-slate-50/70 focus:bg-white text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500 transition"
                             >
                             <button
                                 type="button"
                                 data-toggle-password="register-password"
-                                class="absolute inset-y-0 right-0 px-3 flex items-center text-slate-400 hover:text-slate-700"
+                                class="absolute inset-y-0 right-0 w-11 min-w-[44px] rounded-[6px] flex items-center justify-center text-slate-400 hover:text-slate-700"
                                 aria-label="Hiện mật khẩu"
                             >
                                 <i data-lucide="eye" class="w-4 h-4"></i>
@@ -585,7 +585,7 @@ export function mountAuthGatekeeper(options = {}) {
                     </div>
 
                     <div>
-                        <label for="register-confirm-password" class="block text-xs font-semibold text-slate-700 mb-1.5">
+                        <label for="register-confirm-password" class="block text-[15px] font-semibold text-slate-700 mb-1.5">
                             Xác nhận mật khẩu
                         </label>
                         <div class="relative">
@@ -594,12 +594,12 @@ export function mountAuthGatekeeper(options = {}) {
                                 type="password"
                                 autocomplete="new-password"
                                 placeholder="Nhập lại mật khẩu"
-                                class="w-full pl-3.5 pr-11 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500 transition"
+                                class="w-full min-h-[44px] h-11 pl-3.5 pr-12 py-2.5 rounded-[6px] border border-slate-200 bg-slate-50/70 focus:bg-white text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500 transition"
                             >
                             <button
                                 type="button"
                                 data-toggle-password="register-confirm-password"
-                                class="absolute inset-y-0 right-0 px-3 flex items-center text-slate-400 hover:text-slate-700"
+                                class="absolute inset-y-0 right-0 w-11 min-w-[44px] rounded-[6px] flex items-center justify-center text-slate-400 hover:text-slate-700"
                                 aria-label="Hiện mật khẩu xác nhận"
                             >
                                 <i data-lucide="eye" class="w-4 h-4"></i>
@@ -607,12 +607,12 @@ export function mountAuthGatekeeper(options = {}) {
                         </div>
                     </div>
 
-                    <div id="register-error-box" class="hidden rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-medium text-rose-700"></div>
+                    <div id="register-error-box" class="hidden rounded-[6px] bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-[13px] font-medium text-rose-700"></div>
 
                     <button
                         id="btn-register-submit"
                         type="submit"
-                        class="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm font-semibold shadow-sm transition disabled:opacity-60 disabled:cursor-not-allowed"
+                        class="w-full min-h-[44px] h-12 inline-flex items-center justify-center gap-2 py-3 px-4 rounded-[6px] bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-base font-semibold shadow-sm transition disabled:opacity-60 disabled:cursor-not-allowed"
                     >
                         <i data-lucide="user-plus" class="w-4 h-4"></i>
                         <span>Tạo tài khoản</span>

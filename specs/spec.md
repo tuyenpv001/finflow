@@ -147,3 +147,27 @@ Các file UI chỉ được import đúng các hàm đã chốt dưới đây, k
   11. `purpose_templates` (`id`, `user_id`, `code`, `name`, `description`, `icon`, `color`, `suggested_budget`, `sort_order`, `is_active`) *(bộ mẫu Mục đích riêng toàn hệ thống & cá nhân)*
   12. `purpose_template_sub_categories` (`id`, `user_id`, `template_id`, `code`, `name`, `icon`, `color`, `sort_order`) *(danh mục con gợi ý đi kèm từng `purpose_template`)*
 - **One-Click Local-to-Cloud Migration:** Cung cấp hàm `migrateLocalDataToSupabase(userId)` đọc dữ liệu cũ từ `localStorage` (nếu có) và `upsert` đồng loạt lên Supabase theo thứ tự khóa ngoại: `user_profiles` -> `wallets` & `categories` -> `purposes` -> `purpose_sub_categories` -> `transactions` -> `transaction_items` -> `budgets` & `saving_goals` (và tùy chọn đẩy cấu hình/mẫu cá nhân vào `ui_catalog_options`, `purpose_templates` -> `purpose_template_sub_categories`).
+
+
+
+
+## 10. MOBILE TYPOGRAPHY, SPACING & RADIUS SYSTEM (STRICT 6PX RADIUS)
+
+### 10.1. Quy chuẩn Border Radius (Đồng nhất 6px sắc nét)
+- Thay thế toàn bộ các class bo góc tròn lớn (`rounded-2xl`, `rounded-3xl`, `rounded-xl`, `rounded-lg`) trên Card, Button, Input, Badge, Container, Modal về **chuẩn `6px`** (dùng class `rounded-[6px]` hoặc `rounded-md` trong Tailwind).
+- Chỉ giữ `rounded-full` duy nhất cho: Avatar tròn, nút Floating Action Button (`+`), và thanh Progress Bar.
+
+### 10.2. Thang kích thước chữ Mobile-First (Readable Mobile Type Scale)
+Tăng cỡ chữ cơ sở trên mobile để đọc rõ ngoài trời, không nheo mắt:
+- **Hero Balance (Số dư tổng):** `text-3xl sm:text-4xl font-extrabold tracking-tight` (`30px` -> `36px`).
+- **Page / Section Title (`Tổng quan`, `Báo cáo`, `Giao dịch`):** `text-lg font-bold` (`18px` — không dùng `text-base` hay `text-sm` cho tiêu đề mục).
+- **Card Metric & Tên giao dịch chính:** `text-base font-bold` (`16px`).
+- **Body Text, Label, Input, Button:** `text-[15px]` hoặc `text-base` (`15px–16px` — tuyệt đối không dùng `12px`/`13px` cho nội dung chính và nút bấm).
+- **Metadata / Ngày tháng / Ghi chú phụ:** `text-[13px]` (`13px` — cỡ chữ nhỏ nhất toàn app; loại bỏ hoàn toàn `text-[10px]`, `text-[11px]`, `text-xs` trên mobile trừ nhãn Bottom Nav).
+
+### 10.3. Hệ thống Spacing chuẩn Mobile (4px / 8px Grid)
+- **Lề ngang màn hình (Screen Horizontal Padding):** `px-4` (`16px`) cố định cho toàn bộ container để tối đa hóa chiều rộng hiển thị trên màn hình `375px–414px`.
+- **Khoảng cách giữa các Section lớn:** `space-y-5` (`20px`).
+- **Khoảng cách giữa các Card trong danh sách:** `space-y-3` (`12px`) hoặc `gap-3` (`12px`).
+- **Padding bên trong Card:** `p-4` (`16px`) cho Card chính (KPI, Ngân sách, Mục tiêu); `p-3.5` (`14px`) cho từng dòng giao dịch.
+- **Chiều cao vùng chạm tương tác (Touch Target):** Tất cả Input, Select, Button hành động có chiều cao tối thiểu `h-11` (`44px`) hoặc `h-12` (`48px`).

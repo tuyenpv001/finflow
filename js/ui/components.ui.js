@@ -239,25 +239,25 @@ export function showToast(optionsOrMessage, type = 'info', duration = 3500) {
     const toastEl = document.createElement('div');
     toastEl.id = id;
     toastEl.setAttribute('role', variantKey === 'error' ? 'alert' : 'status');
-    toastEl.className = `pointer-events-auto relative overflow-hidden rounded-2xl border shadow-lg backdrop-blur-sm ${variant.containerClass} ff-toast-enter`;
+    toastEl.className = `pointer-events-auto relative overflow-hidden rounded-[6px] border shadow-lg backdrop-blur-sm ${variant.containerClass} ff-toast-enter`;
 
     toastEl.innerHTML = `
         <div class="absolute inset-y-0 left-0 w-1 ${variant.accentClass}"></div>
         <div class="flex items-start gap-3 p-3.5 pl-4">
-            <div class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${variant.iconWrapClass}">
+            <div class="w-8 h-8 rounded-[6px] flex items-center justify-center shrink-0 ${variant.iconWrapClass}">
                 <i data-lucide="${variant.icon}" class="w-4 h-4"></i>
             </div>
             <div class="flex-1 min-w-0 pt-0.5">
                 ${
                     title
-                        ? `<p class="text-xs font-bold leading-snug text-slate-900">${escapeHtml(title)}</p>`
+                        ? `<p class="text-[15px] font-bold leading-snug text-slate-900">${escapeHtml(title)}</p>`
                         : ''
                 }
-                <p class="text-xs font-medium leading-relaxed text-slate-600 ${title ? 'mt-0.5' : ''}">${escapeHtml(message)}</p>
+                <p class="text-[13px] font-medium leading-relaxed text-slate-600 ${title ? 'mt-0.5' : ''}">${escapeHtml(message)}</p>
             </div>
             ${
                 dismissible
-                    ? `<button type="button" data-toast-close class="p-1 -mr-1 -mt-0.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition" aria-label="Đóng thông báo">
+                    ? `<button type="button" data-toast-close class="w-11 h-11 min-w-[44px] min-h-[44px] -mr-2 -mt-1.5 rounded-[6px] inline-flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 active:scale-95 transition" aria-label="Đóng thông báo">
                            <i data-lucide="x" class="w-4 h-4"></i>
                        </button>`
                     : ''
@@ -507,7 +507,7 @@ export function openModal(options = {}) {
         closeOnBackdrop = true,
         closeOnEsc = true,
         showCloseButton = true,
-        bodyClass = 'px-5 py-4',
+        bodyClass = 'px-4 py-4',
         onOpen = null,
         onClose = null,
     } = options;
@@ -533,7 +533,7 @@ export function openModal(options = {}) {
 
     const panelEl = document.createElement('div');
     panelEl.tabIndex = -1;
-    panelEl.className = `relative z-10 w-full ${sizeClass} bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200/80 flex flex-col max-h-[90dvh] sm:max-h-[85vh] overflow-hidden outline-none ff-modal-enter`;
+    panelEl.className = `relative z-10 w-full ${sizeClass} bg-white rounded-t-[6px] sm:rounded-[6px] shadow-2xl border border-slate-200/80 flex flex-col max-h-[90dvh] sm:max-h-[85vh] overflow-hidden outline-none ff-modal-enter`;
 
     // Mobile Bottom Sheet drag-handle indicator
     const handleBar = document.createElement('div');
@@ -542,15 +542,15 @@ export function openModal(options = {}) {
     panelEl.appendChild(handleBar);
 
     const headerEl = document.createElement('div');
-    headerEl.className = 'flex items-start justify-between gap-3 px-5 pt-3 sm:pt-4 pb-3 border-b border-slate-100 shrink-0';
+    headerEl.className = 'flex items-start justify-between gap-3 px-4 pt-3 sm:pt-4 pb-3 border-b border-slate-100 shrink-0';
     headerEl.innerHTML = `
         <div class="min-w-0 flex-1">
-            <h2 id="${titleId}" class="text-base sm:text-lg font-bold text-slate-900 leading-snug truncate"></h2>
-            <p data-modal-subtitle class="text-xs text-slate-500 mt-0.5 hidden"></p>
+            <h2 id="${titleId}" class="text-lg font-bold text-slate-900 leading-snug truncate"></h2>
+            <p data-modal-subtitle class="text-[13px] text-slate-500 mt-0.5 hidden"></p>
         </div>
         ${
             showCloseButton
-                ? `<button type="button" data-modal-close class="w-8 h-8 -mr-1 rounded-xl inline-flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition shrink-0" aria-label="Đóng hộp thoại">
+                ? `<button type="button" data-modal-close class="w-11 h-11 min-w-[44px] min-h-[44px] -mr-2 rounded-[6px] inline-flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 active:scale-95 transition shrink-0" aria-label="Đóng hộp thoại">
                        <i data-lucide="x" class="w-5 h-5"></i>
                    </button>`
                 : ''
@@ -578,7 +578,7 @@ export function openModal(options = {}) {
     bodyEl.className = `flex-1 overflow-y-auto overscroll-contain ${bodyClass}`;
 
     const footerEl = document.createElement('div');
-    footerEl.className = 'px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 pb-safe shrink-0 hidden';
+    footerEl.className = 'px-4 py-3.5 border-t border-slate-100 bg-slate-50/70 pb-safe shrink-0 hidden';
 
     panelEl.appendChild(headerEl);
     panelEl.appendChild(bodyEl);
@@ -708,23 +708,23 @@ export function showConfirm(options = {}) {
             content: (bodyEl) => {
                 bodyEl.innerHTML = `
                     <div class="flex flex-col items-center text-center sm:flex-row sm:items-start sm:text-left gap-3.5">
-                        <div class="w-11 h-11 rounded-2xl border flex items-center justify-center shrink-0 ${theme.iconWrapClass}">
+                        <div class="w-11 h-11 rounded-[6px] border flex items-center justify-center shrink-0 ${theme.iconWrapClass}">
                             <i data-lucide="${escapeHtml(iconName)}" class="w-5 h-5"></i>
                         </div>
                         <div class="flex-1 min-w-0">
-                            <p class="text-sm leading-relaxed text-slate-600">${escapeHtml(message)}</p>
+                            <p class="text-[15px] leading-relaxed text-slate-600">${escapeHtml(message)}</p>
                             ${
                                 normalizedPhrase
                                     ? `<div class="mt-3 text-left">
-                                           <label class="block text-xs font-semibold text-slate-700 mb-1.5">
-                                               Nhập <span class="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 font-mono">${escapeHtml(normalizedPhrase)}</span> để xác nhận:
+                                           <label class="block text-[15px] font-semibold text-slate-700 mb-1.5">
+                                               Nhập <span class="px-1.5 py-0.5 rounded-[6px] bg-rose-50 text-rose-700 font-mono">${escapeHtml(normalizedPhrase)}</span> để xác nhận:
                                            </label>
                                            <input
                                                type="text"
                                                data-confirm-phrase-input
                                                autocomplete="off"
                                                placeholder="${escapeHtml(normalizedPhrase)}"
-                                               class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500"
+                                               class="w-full min-h-[44px] h-11 px-3 py-2 text-base rounded-[6px] border border-slate-300 focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500"
                                            >
                                        </div>`
                                     : ''
@@ -739,12 +739,12 @@ export function showConfirm(options = {}) {
                         <button
                             type="button"
                             data-confirm-cancel
-                            class="w-full sm:w-auto px-4 py-2.5 sm:py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-sm font-semibold text-slate-700 transition"
+                            class="w-full sm:w-auto min-h-[44px] h-11 px-4 py-2.5 rounded-[6px] border border-slate-200 bg-white hover:bg-slate-100 active:scale-95 text-[15px] font-semibold text-slate-700 transition"
                         >${escapeHtml(cancelText)}</button>
                         <button
                             type="button"
                             data-confirm-accept
-                            class="w-full sm:w-auto px-4 py-2.5 sm:py-2 rounded-xl text-sm font-semibold shadow-sm transition focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed ${theme.confirmBtnClass}"
+                            class="w-full sm:w-auto min-h-[44px] h-11 px-4 py-2.5 rounded-[6px] text-[15px] font-semibold shadow-sm active:scale-95 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed ${theme.confirmBtnClass}"
                         >${escapeHtml(confirmText)}</button>
                     </div>
                 `;

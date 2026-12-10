@@ -300,16 +300,16 @@ function confirmAction(title, message, confirmLabel = 'Xác nhận') {
     modal.className =
       'fixed inset-0 z-[65] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4';
     modal.innerHTML = `
-      <div class="w-full max-w-sm bg-white rounded-3xl shadow-2xl p-5 space-y-4">
+      <div class="w-full max-w-sm bg-white rounded-[6px] shadow-2xl p-4 space-y-4">
         <div class="space-y-1.5">
-          <h3 class="text-base font-bold text-slate-900">${escapeHtml(title)}</h3>
-          <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(message)}</p>
+          <h3 class="text-lg font-bold text-slate-900">${escapeHtml(title)}</h3>
+          <p class="text-[15px] text-slate-600 leading-relaxed">${escapeHtml(message)}</p>
         </div>
         <div class="flex items-center gap-2">
-          <button type="button" data-confirm-cancel class="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">
+          <button type="button" data-confirm-cancel class="flex-1 min-h-[44px] h-11 rounded-[6px] border border-slate-200 text-[15px] font-semibold text-slate-600 hover:bg-slate-50 active:scale-95 transition">
             Hủy
           </button>
-          <button type="button" data-confirm-ok class="flex-1 py-2.5 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700">
+          <button type="button" data-confirm-ok class="flex-1 min-h-[44px] h-11 rounded-[6px] bg-rose-600 text-white text-[15px] font-semibold hover:bg-rose-700 active:scale-95 transition">
             ${escapeHtml(confirmLabel)}
           </button>
         </div>
@@ -366,13 +366,13 @@ function renderAuthLoadingState(message = 'Đang kết nối Supabase Cloud...')
   lockAppShell({ authRoot, appRoot });
 
   authRoot.innerHTML = `
-    <div class="w-full max-w-sm mx-auto bg-white rounded-3xl border border-slate-200/90 shadow-soft p-6 text-center space-y-3">
-      <div class="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 mx-auto flex items-center justify-center">
+    <div class="w-full max-w-sm mx-auto bg-white rounded-[6px] border border-slate-200/90 shadow-soft p-4 text-center space-y-3">
+      <div class="w-12 h-12 rounded-[6px] bg-emerald-50 text-emerald-600 mx-auto flex items-center justify-center">
         <i data-lucide="loader-2" class="w-6 h-6 ff-spin"></i>
       </div>
       <div class="space-y-1">
-        <h2 class="text-base font-bold text-slate-900">FinFlow Cloud</h2>
-        <p class="text-xs text-slate-500">${escapeHtml(message)}</p>
+        <h2 class="text-lg font-bold text-slate-900">FinFlow Cloud</h2>
+        <p class="text-[15px] text-slate-500">${escapeHtml(message)}</p>
       </div>
     </div>
   `;
@@ -391,14 +391,14 @@ function renderBootErrorState(message, onRetry) {
   lockAppShell({ authRoot, appRoot });
 
   authRoot.innerHTML = `
-    <div class="w-full max-w-md mx-auto bg-white rounded-3xl border border-rose-200/90 shadow-soft p-6 space-y-4">
+    <div class="w-full max-w-md mx-auto bg-white rounded-[6px] border border-rose-200/90 shadow-soft p-4 space-y-4">
       <div class="flex items-start gap-3">
-        <div class="w-10 h-10 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+        <div class="w-10 h-10 rounded-[6px] bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
           <i data-lucide="wifi-off" class="w-5 h-5"></i>
         </div>
         <div class="space-y-1">
-          <h2 class="text-base font-bold text-slate-900">Không thể tải dữ liệu Cloud</h2>
-          <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(message)}</p>
+          <h2 class="text-lg font-bold text-slate-900">Không thể tải dữ liệu Cloud</h2>
+          <p class="text-[15px] text-slate-600 leading-relaxed">${escapeHtml(message)}</p>
         </div>
       </div>
 
@@ -406,7 +406,7 @@ function renderBootErrorState(message, onRetry) {
         <button
           type="button"
           id="boot-retry-btn"
-          class="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition"
+          class="flex-1 min-h-[44px] h-11 px-4 rounded-[6px] bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-[15px] font-semibold transition"
         >
           Thử lại
         </button>
@@ -415,7 +415,7 @@ function renderBootErrorState(message, onRetry) {
             ? `<button
                 type="button"
                 id="boot-signout-btn"
-                class="py-2.5 px-4 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition"
+                class="min-h-[44px] h-11 px-4 rounded-[6px] border border-slate-200 hover:bg-slate-50 active:scale-95 text-slate-700 text-[15px] font-semibold transition"
               >
                 Đăng xuất
               </button>`
@@ -1115,27 +1115,27 @@ function renderAuthenticatedShell() {
   const isPlanActive = currentRoute === 'plan' && currentPlanSubTab !== 'settings';
 
   const navBtnClass = (active) =>
-    `flex flex-col items-center justify-center gap-0.5 py-1.5 px-2 rounded-xl transition ${
+    `min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-2 rounded-[6px] active:scale-95 transition ${
       active ? 'text-indigo-600 font-bold' : 'text-slate-400 hover:text-slate-600 font-medium'
     }`;
 
   mount.innerHTML = `
-    <div class="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
-      <!-- Sticky Top Header -->
-      <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
+    <div class="min-h-[100dvh] bg-slate-50 text-slate-900 flex flex-col">
+      <!-- Layer 1: Fixed/Sticky Top Header -->
+      <header class="sticky top-0 z-30 pt-[env(safe-area-inset-top)] bg-white/90 backdrop-blur-md border-b border-slate-200/80">
         <div class="max-w-lg mx-auto px-4 h-14 flex items-center justify-between">
-          <button type="button" data-nav-route="dashboard" class="flex items-center gap-2 text-left">
-            <span class="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shadow-sm">
+          <button type="button" data-nav-route="dashboard" class="min-h-[44px] flex items-center gap-2.5 text-left active:scale-95 transition">
+            <span class="w-9 h-9 rounded-[6px] bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shadow-sm">
               <i data-lucide="wallet" class="w-4 h-4"></i>
             </span>
             <div>
-              <span class="text-sm font-extrabold tracking-tight text-slate-900">FinFlow</span>
-              <span class="block text-[10px] font-medium text-emerald-600 leading-none">Cloud Sync</span>
+              <span class="text-lg font-extrabold tracking-tight text-slate-900 leading-tight">FinFlow</span>
+              <span class="block text-[13px] font-medium text-emerald-600 leading-none">Cloud Sync</span>
             </div>
           </button>
 
           <div class="flex items-center gap-2">
-            <span class="hidden xs:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold max-w-[140px] truncate">
+            <span class="hidden xs:inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] bg-slate-100 text-slate-700 text-[13px] font-semibold max-w-[140px] truncate">
               <i data-lucide="user" class="w-3.5 h-3.5 text-indigo-600 shrink-0"></i>
               <span class="truncate">${escapeHtml(displayName)}</span>
             </span>
@@ -1144,7 +1144,7 @@ function renderAuthenticatedShell() {
               id="header-lock-btn"
               title="Đăng xuất"
               aria-label="Đăng xuất"
-              class="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 hover:bg-rose-50 hover:text-rose-600 flex items-center justify-center transition"
+              class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] bg-slate-100 text-slate-600 hover:bg-rose-50 hover:text-rose-600 active:scale-95 flex items-center justify-center transition"
             >
               <i data-lucide="log-out" class="w-4 h-4"></i>
             </button>
@@ -1152,11 +1152,11 @@ function renderAuthenticatedShell() {
         </div>
       </header>
 
-      <!-- Active View Container -->
-      <main id="finflow-view-root" class="flex-1 w-full max-w-lg mx-auto px-4 pt-4"></main>
+      <!-- Layer 2: Smooth Scrollable Content Region -->
+      <main id="finflow-view-root" class="flex-1 w-full max-w-lg mx-auto px-4 pt-4 pb-28"></main>
 
-      <!-- Fixed Mobile Bottom Navigation -->
-      <nav aria-label="Điều hướng chính" class="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90">
+      <!-- Layer 3: Floating Bottom Navigation -->
+      <nav aria-label="Điều hướng chính" class="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 pb-[env(safe-area-inset-bottom)]">
         <div class="max-w-lg mx-auto px-2 h-16 grid grid-cols-5 items-center">
           <button type="button" data-nav-route="dashboard" class="${navBtnClass(currentRoute === 'dashboard')}">
             <i data-lucide="layout-dashboard" class="w-5 h-5"></i>
@@ -1173,7 +1173,7 @@ function renderAuthenticatedShell() {
               type="button"
               id="fab-add-transaction"
               aria-label="Ghi chép giao dịch mới"
-              class="-mt-6 w-13 h-13 rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-lg shadow-indigo-500/30 flex items-center justify-center hover:brightness-110 active:scale-95 transition"
+              class="-mt-6 w-14 h-14 rounded-full bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-lg shadow-indigo-500/30 flex items-center justify-center hover:brightness-110 active:scale-95 transition"
             >
               <i data-lucide="plus" class="w-6 h-6"></i>
             </button>

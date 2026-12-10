@@ -181,28 +181,28 @@ function openBudgetModal({ categories, activeMonth, existingBudget = null, onSav
   modal.id = PLAN_MODAL_ID;
   modal.className = 'fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4';
   modal.innerHTML = `
-    <div class="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 space-y-4">
-      <div class="flex items-center justify-between">
+    <div class="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white rounded-t-[6px] sm:rounded-[6px] shadow-2xl p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4">
+      <div class="flex items-center justify-between gap-2">
         <div>
-          <h3 class="text-base font-bold text-slate-900">
+          <h3 class="text-lg font-bold text-slate-900">
             ${existingBudget ? 'Cập nhật ngân sách' : 'Thiết lập ngân sách mới'}
           </h3>
-          <p class="text-xs text-slate-500">${escapeHtml(formatMonthLabel(activeMonth))}</p>
+          <p class="text-[13px] text-slate-500">${escapeHtml(formatMonthLabel(activeMonth))}</p>
         </div>
-        <button type="button" data-modal-close class="w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center hover:bg-slate-200">
+        <button type="button" data-modal-close aria-label="Đóng" class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] bg-slate-100 text-slate-600 flex items-center justify-center hover:bg-slate-200 active:scale-95 transition">
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
       </div>
 
       <form id="budget-modal-form" class="space-y-4">
-        <div id="budget-modal-error" class="hidden rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700"></div>
+        <div id="budget-modal-error" class="hidden rounded-[6px] bg-rose-50 border border-rose-200 px-3 py-2 text-[13px] text-rose-700"></div>
 
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1.5" for="budget-category-select">Danh mục chi tiêu</label>
+          <label class="block text-[15px] font-semibold text-slate-700 mb-1.5" for="budget-category-select">Danh mục chi tiêu</label>
           <select
             id="budget-category-select"
             ${existingBudget ? 'disabled' : ''}
-            class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-70"
+            class="w-full min-h-[44px] h-11 rounded-[6px] border border-slate-200 bg-slate-50 px-3 py-2.5 text-base font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-70"
           >
             ${expenseCategories
               .map(
@@ -217,7 +217,7 @@ function openBudgetModal({ categories, activeMonth, existingBudget = null, onSav
         </div>
 
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1.5" for="budget-limit-input">Hạn mức chi tiêu (VNĐ)</label>
+          <label class="block text-[15px] font-semibold text-slate-700 mb-1.5" for="budget-limit-input">Hạn mức chi tiêu (VNĐ)</label>
           <div class="relative">
             <input
               id="budget-limit-input"
@@ -226,18 +226,18 @@ function openBudgetModal({ categories, activeMonth, existingBudget = null, onSav
               autocomplete="off"
               placeholder="Ví dụ: 3.000.000"
               value="${initialLimit > 0 ? escapeHtml(formatCurrencyVND(initialLimit, false).trim()) : ''}"
-              class="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 pr-10 text-base font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              class="w-full min-h-[44px] h-11 rounded-[6px] border border-slate-200 bg-white px-3.5 py-2.5 pr-10 text-base font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
-            <span class="absolute right-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">₫</span>
+            <span class="absolute right-3.5 top-1/2 -translate-y-1/2 text-base font-bold text-slate-400">₫</span>
           </div>
-          <div class="flex flex-wrap gap-1.5 mt-2">
+          <div class="flex flex-wrap gap-2 mt-2">
             ${[1_000_000, 2_000_000, 5_000_000, 10_000_000]
               .map(
                 (preset) => `
                   <button
                     type="button"
                     data-budget-preset="${preset}"
-                    class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 text-xs font-semibold text-slate-600 transition"
+                    class="min-h-[44px] h-11 px-3 py-2 rounded-[6px] bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 active:scale-95 text-[15px] font-semibold text-slate-600 transition"
                   >
                     ${preset / 1_000_000}tr
                   </button>
@@ -248,10 +248,10 @@ function openBudgetModal({ categories, activeMonth, existingBudget = null, onSav
         </div>
 
         <div class="flex items-center gap-2 pt-1">
-          <button type="button" data-modal-close class="flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50">
+          <button type="button" data-modal-close class="flex-1 min-h-[44px] h-11 py-2.5 rounded-[6px] border border-slate-200 text-base font-semibold text-slate-600 hover:bg-slate-50 active:scale-95 transition">
             Hủy
           </button>
-          <button type="submit" class="flex-1 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 active:scale-95 transition">
+          <button type="submit" class="flex-1 min-h-[44px] h-11 py-2.5 rounded-[6px] bg-indigo-600 text-white text-base font-semibold hover:bg-indigo-700 active:scale-95 transition">
             Lưu ngân sách
           </button>
         </div>
@@ -332,70 +332,70 @@ function openGoalModal({ existingGoal = null, onSaveGoal }) {
   modal.id = PLAN_MODAL_ID;
   modal.className = 'fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4';
   modal.innerHTML = `
-    <div class="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 space-y-4">
-      <div class="flex items-center justify-between">
-        <h3 class="text-base font-bold text-slate-900">
+    <div class="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white rounded-t-[6px] sm:rounded-[6px] shadow-2xl p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="text-lg font-bold text-slate-900">
           ${existingGoal ? 'Chỉnh sửa mục tiêu' : 'Thêm mục tiêu tiết kiệm'}
         </h3>
-        <button type="button" data-modal-close class="w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center hover:bg-slate-200">
+        <button type="button" data-modal-close aria-label="Đóng" class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] bg-slate-100 text-slate-600 flex items-center justify-center hover:bg-slate-200 active:scale-95 transition">
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
       </div>
 
-      <form id="goal-modal-form" class="space-y-3.5">
-        <div id="goal-modal-error" class="hidden rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700"></div>
+      <form id="goal-modal-form" class="space-y-4">
+        <div id="goal-modal-error" class="hidden rounded-[6px] bg-rose-50 border border-rose-200 px-3 py-2 text-[13px] text-rose-700"></div>
 
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1" for="goal-name-input">Tên mục tiêu</label>
+          <label class="block text-[15px] font-semibold text-slate-700 mb-1.5" for="goal-name-input">Tên mục tiêu</label>
           <input
             id="goal-name-input"
             type="text"
             maxlength="80"
             placeholder="Ví dụ: Quỹ dự phòng 6 tháng"
             value="${escapeHtml(existingGoal?.name || '')}"
-            class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            class="w-full min-h-[44px] h-11 rounded-[6px] border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
         </div>
 
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1" for="goal-target-input">Số tiền mục tiêu (VNĐ)</label>
+          <label class="block text-[15px] font-semibold text-slate-700 mb-1.5" for="goal-target-input">Số tiền mục tiêu (VNĐ)</label>
           <input
             id="goal-target-input"
             type="text"
             inputmode="numeric"
             placeholder="Ví dụ: 50.000.000"
             value="${targetInitial > 0 ? escapeHtml(formatCurrencyVND(targetInitial, false).trim()) : ''}"
-            class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            class="w-full min-h-[44px] h-11 rounded-[6px] border border-slate-200 px-3.5 py-2.5 text-base font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
         </div>
 
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1" for="goal-current-input">Đã tích lũy (VNĐ)</label>
+          <label class="block text-[15px] font-semibold text-slate-700 mb-1.5" for="goal-current-input">Đã tích lũy (VNĐ)</label>
           <input
             id="goal-current-input"
             type="text"
             inputmode="numeric"
             placeholder="0"
             value="${currentInitial > 0 ? escapeHtml(formatCurrencyVND(currentInitial, false).trim()) : ''}"
-            class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            class="w-full min-h-[44px] h-11 rounded-[6px] border border-slate-200 px-3.5 py-2.5 text-base font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
         </div>
 
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1" for="goal-deadline-input">Hạn hoàn thành (tuỳ chọn)</label>
+          <label class="block text-[15px] font-semibold text-slate-700 mb-1.5" for="goal-deadline-input">Hạn hoàn thành (tuỳ chọn)</label>
           <input
             id="goal-deadline-input"
             type="date"
             value="${escapeHtml(existingGoal?.deadline || '')}"
-            class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            class="w-full min-h-[44px] h-11 rounded-[6px] border border-slate-200 px-3.5 py-2.5 text-base text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
         </div>
 
         <div class="flex items-center gap-2 pt-2">
-          <button type="button" data-modal-close class="flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50">
+          <button type="button" data-modal-close class="flex-1 min-h-[44px] h-11 py-2.5 rounded-[6px] border border-slate-200 text-base font-semibold text-slate-600 hover:bg-slate-50 active:scale-95 transition">
             Hủy
           </button>
-          <button type="submit" class="flex-1 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 active:scale-95 transition">
+          <button type="submit" class="flex-1 min-h-[44px] h-11 py-2.5 rounded-[6px] bg-indigo-600 text-white text-base font-semibold hover:bg-indigo-700 active:scale-95 transition">
             ${existingGoal ? 'Cập nhật' : 'Tạo mục tiêu'}
           </button>
         </div>
@@ -476,37 +476,37 @@ function openContributeGoalModal({ goal, onContributeGoal }) {
   modal.id = PLAN_MODAL_ID;
   modal.className = 'fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4';
   modal.innerHTML = `
-    <div class="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 space-y-4">
-      <div class="flex items-center justify-between">
+    <div class="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white rounded-t-[6px] sm:rounded-[6px] shadow-2xl p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4">
+      <div class="flex items-center justify-between gap-2">
         <div>
-          <h3 class="text-base font-bold text-slate-900">Nạp tiền vào mục tiêu</h3>
-          <p class="text-xs text-slate-500 truncate">${escapeHtml(goal?.name || '')}</p>
+          <h3 class="text-lg font-bold text-slate-900">Nạp tiền vào mục tiêu</h3>
+          <p class="text-[13px] text-slate-500 truncate">${escapeHtml(goal?.name || '')}</p>
         </div>
-        <button type="button" data-modal-close class="w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center hover:bg-slate-200">
+        <button type="button" data-modal-close aria-label="Đóng" class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] bg-slate-100 text-slate-600 flex items-center justify-center hover:bg-slate-200 active:scale-95 transition">
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
       </div>
 
       <form id="goal-contribute-form" class="space-y-4">
-        <div id="goal-contribute-error" class="hidden rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700"></div>
+        <div id="goal-contribute-error" class="hidden rounded-[6px] bg-rose-50 border border-rose-200 px-3 py-2 text-[13px] text-rose-700"></div>
 
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1.5" for="goal-deposit-input">Số tiền nạp thêm (VNĐ)</label>
+          <label class="block text-[15px] font-semibold text-slate-700 mb-1.5" for="goal-deposit-input">Số tiền nạp thêm (VNĐ)</label>
           <input
             id="goal-deposit-input"
             type="text"
             inputmode="numeric"
             placeholder="Ví dụ: 500.000"
-            class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-base font-bold text-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            class="w-full min-h-[44px] h-11 rounded-[6px] border border-slate-200 px-3.5 py-2.5 text-base font-bold text-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
           />
-          <div class="flex flex-wrap gap-1.5 mt-2">
+          <div class="flex flex-wrap gap-2 mt-2">
             ${[200_000, 500_000, 1_000_000, 2_000_000]
               .map(
                 (preset) => `
                   <button
                     type="button"
                     data-deposit-preset="${preset}"
-                    class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 text-xs font-semibold text-slate-600 transition"
+                    class="min-h-[44px] h-11 px-3 py-2 rounded-[6px] bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 active:scale-95 text-[15px] font-semibold text-slate-600 transition"
                   >
                     +${preset >= 1_000_000 ? `${preset / 1_000_000}tr` : `${preset / 1_000}k`}
                   </button>
@@ -517,10 +517,10 @@ function openContributeGoalModal({ goal, onContributeGoal }) {
         </div>
 
         <div class="flex items-center gap-2">
-          <button type="button" data-modal-close class="flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50">
+          <button type="button" data-modal-close class="flex-1 min-h-[44px] h-11 py-2.5 rounded-[6px] border border-slate-200 text-base font-semibold text-slate-600 hover:bg-slate-50 active:scale-95 transition">
             Hủy
           </button>
-          <button type="submit" class="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 active:scale-95 transition">
+          <button type="submit" class="flex-1 min-h-[44px] h-11 py-2.5 rounded-[6px] bg-emerald-600 text-white text-base font-semibold hover:bg-emerald-700 active:scale-95 transition">
             Xác nhận nạp
           </button>
         </div>
@@ -623,15 +623,15 @@ function renderBudgetsTabHtml({ activeMonth, budgets, categories, breakdown, isB
   const overallStyle = getBudgetStatusStyle(overallHealth.status);
 
   return `
-    <div class="space-y-4">
+    <div class="space-y-5">
       <!-- Month bar + Add button -->
       <div class="flex items-center justify-between gap-2">
-        <div class="inline-flex items-center gap-1 bg-white border border-slate-200 rounded-2xl p-1 shadow-sm">
-          <button type="button" data-plan-action="prev-month" class="w-8 h-8 rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100">
+        <div class="inline-flex items-center gap-1 bg-white border border-slate-200 rounded-[6px] p-1 shadow-sm">
+          <button type="button" data-plan-action="prev-month" aria-label="Tháng trước" class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] flex items-center justify-center text-slate-600 hover:bg-slate-100 active:scale-95 transition">
             <i data-lucide="chevron-left" class="w-4 h-4"></i>
           </button>
-          <span class="px-2 text-xs font-semibold text-slate-800">${escapeHtml(formatMonthLabel(activeMonth))}</span>
-          <button type="button" data-plan-action="next-month" class="w-8 h-8 rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100">
+          <span class="px-2 text-[15px] font-semibold text-slate-800">${escapeHtml(formatMonthLabel(activeMonth))}</span>
+          <button type="button" data-plan-action="next-month" aria-label="Tháng sau" class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] flex items-center justify-center text-slate-600 hover:bg-slate-100 active:scale-95 transition">
             <i data-lucide="chevron-right" class="w-4 h-4"></i>
           </button>
         </div>
@@ -639,7 +639,7 @@ function renderBudgetsTabHtml({ activeMonth, budgets, categories, breakdown, isB
         <button
           type="button"
           data-plan-action="add-budget"
-          class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 active:scale-95 transition shadow-sm"
+          class="min-h-[44px] min-w-[44px] h-11 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[6px] bg-indigo-600 text-white text-[15px] font-semibold hover:bg-indigo-700 active:scale-95 transition shadow-sm"
         >
           <i data-lucide="plus" class="w-4 h-4"></i>
           Thêm ngân sách
@@ -647,13 +647,13 @@ function renderBudgetsTabHtml({ activeMonth, budgets, categories, breakdown, isB
       </div>
 
       <!-- Overall Budget Banner -->
-      <div class="bg-white rounded-3xl border border-slate-200/80 p-4 shadow-sm space-y-3">
+      <div class="bg-white rounded-[6px] border border-slate-200/80 p-4 shadow-sm space-y-3">
         <div class="flex items-center justify-between gap-2">
           <div>
-            <p class="text-xs font-medium text-slate-500">Tổng ngân sách ${escapeHtml(formatMonthLabel(activeMonth))}</p>
+            <p class="text-[13px] font-medium text-slate-500">Tổng ngân sách ${escapeHtml(formatMonthLabel(activeMonth))}</p>
             <p class="text-lg font-bold text-slate-900 mt-0.5">${escapeHtml(formatMaybeHidden(totalLimit))}</p>
           </div>
-          <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${overallStyle.badgeClass}">
+          <span class="px-2.5 py-1 rounded-[6px] text-[13px] font-semibold border ${overallStyle.badgeClass}">
             ${escapeHtml(overallStyle.label)}
           </span>
         </div>
@@ -665,7 +665,7 @@ function renderBudgetsTabHtml({ activeMonth, budgets, categories, breakdown, isB
           ></div>
         </div>
 
-        <div class="flex items-center justify-between text-xs text-slate-600">
+        <div class="flex items-center justify-between text-[13px] text-slate-600">
           <span>Đã chi: <strong class="text-slate-900">${escapeHtml(formatMaybeHidden(totalSpent))}</strong></span>
           <span>
             ${Number(overallHealth.remaining) >= 0 ? 'Còn lại:' : 'Vượt:'}
@@ -680,12 +680,12 @@ function renderBudgetsTabHtml({ activeMonth, budgets, categories, breakdown, isB
       ${
         rows.length === 0
           ? `
-          <div class="bg-white rounded-3xl border border-dashed border-slate-200 p-8 text-center">
-            <div class="w-11 h-11 rounded-2xl bg-indigo-50 text-indigo-600 mx-auto flex items-center justify-center mb-3">
+          <div class="bg-white rounded-[6px] border border-dashed border-slate-200 p-6 text-center">
+            <div class="w-11 h-11 rounded-[6px] bg-indigo-50 text-indigo-600 mx-auto flex items-center justify-center mb-3">
               <i data-lucide="wallet-cards" class="w-5 h-5"></i>
             </div>
-            <p class="text-sm font-semibold text-slate-800">Chưa có ngân sách nào cho tháng này</p>
-            <p class="text-xs text-slate-500 mt-1">Đặt hạn mức theo từng danh mục để nhận cảnh báo khi sắp vượt chi tiêu.</p>
+            <p class="text-base font-bold text-slate-800">Chưa có ngân sách nào cho tháng này</p>
+            <p class="text-[15px] text-slate-500 mt-1">Đặt hạn mức theo từng danh mục để nhận cảnh báo khi sắp vượt chi tiêu.</p>
           </div>
         `
           : `
@@ -696,15 +696,15 @@ function renderBudgetsTabHtml({ activeMonth, budgets, categories, breakdown, isB
                 const pct = Math.min(100, Math.max(0, Number(health.percent) || 0));
                 const iconClass = cat.color && !/^#/.test(cat.color) ? cat.color : 'bg-slate-100 text-slate-600';
                 return `
-                  <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm space-y-3">
+                  <div class="bg-white rounded-[6px] border border-slate-200/80 p-4 shadow-sm space-y-3">
                     <div class="flex items-start justify-between gap-2">
                       <div class="flex items-center gap-2.5 min-w-0">
-                        <span class="w-9 h-9 rounded-xl ${escapeHtml(iconClass)} flex items-center justify-center shrink-0">
-                          <i data-lucide="${escapeHtml(cat.icon || 'tag')}" class="w-4 h-4"></i>
+                        <span class="w-10 h-10 rounded-[6px] ${escapeHtml(iconClass)} flex items-center justify-center shrink-0">
+                          <i data-lucide="${escapeHtml(cat.icon || 'tag')}" class="w-5 h-5"></i>
                         </span>
                         <div class="min-w-0">
-                          <p class="text-sm font-bold text-slate-900 truncate">${escapeHtml(cat.name)}</p>
-                          <p class="text-[11px] text-slate-500">
+                          <p class="text-base font-bold text-slate-900 truncate">${escapeHtml(cat.name)}</p>
+                          <p class="text-[13px] text-slate-500">
                             ${escapeHtml(formatMaybeHidden(spent))} / ${escapeHtml(formatMaybeHidden(limit))}
                           </p>
                         </div>
@@ -715,17 +715,17 @@ function renderBudgetsTabHtml({ activeMonth, budgets, categories, breakdown, isB
                           type="button"
                           data-edit-budget="${escapeHtml(cat.id)}"
                           aria-label="Sửa ngân sách"
-                          class="w-8 h-8 rounded-xl text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 flex items-center justify-center transition"
+                          class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 active:scale-95 flex items-center justify-center transition"
                         >
-                          <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                          <i data-lucide="pencil" class="w-4 h-4"></i>
                         </button>
                         <button
                           type="button"
                           data-delete-budget="${escapeHtml(cat.id)}"
                           aria-label="Xóa ngân sách"
-                          class="w-8 h-8 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition"
+                          class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] text-slate-400 hover:text-rose-600 hover:bg-rose-50 active:scale-95 flex items-center justify-center transition"
                         >
-                          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                          <i data-lucide="trash-2" class="w-4 h-4"></i>
                         </button>
                       </div>
                     </div>
@@ -734,8 +734,8 @@ function renderBudgetsTabHtml({ activeMonth, budgets, categories, breakdown, isB
                       <div class="h-full rounded-full ${style.barColor} transition-all" style="width: ${pct}%;"></div>
                     </div>
 
-                    <div class="flex items-center justify-between text-[11px]">
-                      <span class="px-2 py-0.5 rounded-full font-semibold border ${style.badgeClass}">
+                    <div class="flex items-center justify-between text-[13px] gap-2">
+                      <span class="px-2 py-0.5 rounded-[6px] font-semibold border ${style.badgeClass}">
                         ${escapeHtml(style.label)} · ${Number(health.percent || 0).toFixed(0)}%
                       </span>
                       <span class="font-semibold ${style.textClass}">
@@ -780,16 +780,16 @@ function renderGoalsTabHtml({ goals, isBalanceHidden }) {
   const overallProgress = evaluateGoalProgress(totalCurrent, totalTarget) || { percent: 0 };
 
   return `
-    <div class="space-y-4">
-      <div class="flex items-center justify-between">
+    <div class="space-y-5">
+      <div class="flex items-center justify-between gap-2">
         <div>
-          <p class="text-xs font-medium text-slate-500">Tiến độ tích lũy</p>
-          <p class="text-sm font-bold text-slate-900">${completedCount}/${goals.length} mục tiêu hoàn thành</p>
+          <p class="text-[13px] font-medium text-slate-500">Tiến độ tích lũy</p>
+          <p class="text-base font-bold text-slate-900">${completedCount}/${goals.length} mục tiêu hoàn thành</p>
         </div>
         <button
           type="button"
           data-plan-action="add-goal"
-          class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 active:scale-95 transition shadow-sm"
+          class="min-h-[44px] min-w-[44px] h-11 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[6px] bg-indigo-600 text-white text-[15px] font-semibold hover:bg-indigo-700 active:scale-95 transition shadow-sm"
         >
           <i data-lucide="plus" class="w-4 h-4"></i>
           Thêm mục tiêu
@@ -797,20 +797,20 @@ function renderGoalsTabHtml({ goals, isBalanceHidden }) {
       </div>
 
       <!-- Overview Banner -->
-      <div class="bg-gradient-to-br from-indigo-600 to-violet-600 rounded-3xl p-4 text-white shadow-md space-y-3">
+      <div class="bg-gradient-to-br from-indigo-600 to-violet-600 rounded-[6px] p-4 text-white shadow-md space-y-3">
         <div class="flex items-center justify-between">
           <div>
-            <p class="text-xs text-indigo-100">Tổng quỹ đã tích lũy</p>
+            <p class="text-[13px] text-indigo-100">Tổng quỹ đã tích lũy</p>
             <p class="text-xl font-bold mt-0.5">${escapeHtml(formatMaybeHidden(totalCurrent))}</p>
           </div>
-          <div class="w-10 h-10 rounded-2xl bg-white/15 flex items-center justify-center">
+          <div class="w-10 h-10 rounded-[6px] bg-white/15 flex items-center justify-center">
             <i data-lucide="target" class="w-5 h-5"></i>
           </div>
         </div>
         <div class="w-full h-2 rounded-full bg-white/20 overflow-hidden">
           <div class="h-full rounded-full bg-emerald-300" style="width: ${Math.min(100, Math.max(0, Number(overallProgress.percent) || 0))}%;"></div>
         </div>
-        <div class="flex items-center justify-between text-xs text-indigo-100">
+        <div class="flex items-center justify-between text-[13px] text-indigo-100">
           <span>Mục tiêu: ${escapeHtml(formatMaybeHidden(totalTarget))}</span>
           <span class="font-semibold text-white">${Number(overallProgress.percent || 0).toFixed(1)}%</span>
         </div>
@@ -820,12 +820,12 @@ function renderGoalsTabHtml({ goals, isBalanceHidden }) {
       ${
         enrichedGoals.length === 0
           ? `
-          <div class="bg-white rounded-3xl border border-dashed border-slate-200 p-8 text-center">
-            <div class="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-600 mx-auto flex items-center justify-center mb-3">
+          <div class="bg-white rounded-[6px] border border-dashed border-slate-200 p-6 text-center">
+            <div class="w-11 h-11 rounded-[6px] bg-emerald-50 text-emerald-600 mx-auto flex items-center justify-center mb-3">
               <i data-lucide="sparkles" class="w-5 h-5"></i>
             </div>
-            <p class="text-sm font-semibold text-slate-800">Chưa có mục tiêu tiết kiệm</p>
-            <p class="text-xs text-slate-500 mt-1">Tạo mục tiêu (quỹ dự phòng, mua xe, du lịch...) để theo dõi tiến độ mỗi tháng.</p>
+            <p class="text-base font-bold text-slate-800">Chưa có mục tiêu tiết kiệm</p>
+            <p class="text-[15px] text-slate-500 mt-1">Tạo mục tiêu (quỹ dự phòng, mua xe, du lịch...) để theo dõi tiến độ mỗi tháng.</p>
           </div>
         `
           : `
@@ -834,23 +834,23 @@ function renderGoalsTabHtml({ goals, isBalanceHidden }) {
               .map(({ goal, current, target, progress }) => {
                 const pct = Math.min(100, Math.max(0, Number(progress.percent) || 0));
                 return `
-                  <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm space-y-3">
+                  <div class="bg-white rounded-[6px] border border-slate-200/80 p-4 shadow-sm space-y-3">
                     <div class="flex items-start justify-between gap-2">
                       <div class="min-w-0">
-                        <div class="flex items-center gap-2">
-                          <h3 class="text-sm font-bold text-slate-900 truncate">${escapeHtml(goal.name || 'Mục tiêu')}</h3>
+                        <div class="flex items-center gap-2 flex-wrap">
+                          <h3 class="text-base font-bold text-slate-900 truncate">${escapeHtml(goal.name || 'Mục tiêu')}</h3>
                           ${
                             progress.isCompleted
-                              ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold shrink-0">Hoàn thành</span>'
+                              ? '<span class="px-2 py-0.5 rounded-[6px] bg-emerald-100 text-emerald-700 text-[13px] font-bold shrink-0">Hoàn thành</span>'
                               : ''
                           }
                         </div>
-                        <p class="text-xs text-slate-500 mt-0.5">
+                        <p class="text-[15px] text-slate-600 mt-0.5">
                           ${escapeHtml(formatMaybeHidden(current))} / ${escapeHtml(formatMaybeHidden(target))}
                         </p>
                         ${
                           goal.deadline
-                            ? `<p class="text-[11px] text-slate-400 mt-0.5">Hạn: ${escapeHtml(goal.deadline)}</p>`
+                            ? `<p class="text-[13px] text-slate-500 mt-0.5">Hạn: ${escapeHtml(goal.deadline)}</p>`
                             : ''
                         }
                       </div>
@@ -860,17 +860,17 @@ function renderGoalsTabHtml({ goals, isBalanceHidden }) {
                           type="button"
                           data-edit-goal="${escapeHtml(goal.id)}"
                           aria-label="Sửa mục tiêu"
-                          class="w-8 h-8 rounded-xl text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 flex items-center justify-center"
+                          class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 active:scale-95 flex items-center justify-center transition"
                         >
-                          <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                          <i data-lucide="pencil" class="w-4 h-4"></i>
                         </button>
                         <button
                           type="button"
                           data-delete-goal="${escapeHtml(goal.id)}"
                           aria-label="Xóa mục tiêu"
-                          class="w-8 h-8 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center"
+                          class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] text-slate-400 hover:text-rose-600 hover:bg-rose-50 active:scale-95 flex items-center justify-center transition"
                         >
-                          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                          <i data-lucide="trash-2" class="w-4 h-4"></i>
                         </button>
                       </div>
                     </div>
@@ -883,7 +883,7 @@ function renderGoalsTabHtml({ goals, isBalanceHidden }) {
                     </div>
 
                     <div class="flex items-center justify-between gap-2 pt-0.5">
-                      <span class="text-[11px] font-medium text-slate-500">
+                      <span class="text-[13px] font-medium text-slate-500">
                         ${
                           progress.isCompleted
                             ? 'Đã đạt 100% mục tiêu'
@@ -893,9 +893,9 @@ function renderGoalsTabHtml({ goals, isBalanceHidden }) {
                       <button
                         type="button"
                         data-contribute-goal="${escapeHtml(goal.id)}"
-                        class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-semibold transition"
+                        class="inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] h-11 px-3.5 py-2 rounded-[6px] bg-emerald-50 text-emerald-700 hover:bg-emerald-100 active:scale-95 text-[15px] font-semibold transition"
                       >
-                        <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
+                        <i data-lucide="plus-circle" class="w-4 h-4"></i>
                         Nạp tiền
                       </button>
                     </div>
@@ -926,34 +926,34 @@ function renderSettingsTabHtml({ state }) {
   const showLegacyMigration = hasLegacyLocalData();
 
   return `
-    <div class="space-y-4">
+    <div class="space-y-5">
       <!-- Account & Cloud Sync Status Card -->
-      <section class="bg-white rounded-3xl border border-slate-200/80 p-4 shadow-sm space-y-3">
+      <section class="bg-white rounded-[6px] border border-slate-200/80 p-4 shadow-sm space-y-3">
         <div class="flex items-center gap-3">
-          <div class="w-11 h-11 rounded-2xl bg-indigo-600 text-white flex items-center justify-center font-bold text-base shrink-0">
+          <div class="w-11 h-11 rounded-full bg-indigo-600 text-white flex items-center justify-center font-bold text-base shrink-0">
             ${escapeHtml(displayName.slice(0, 1).toUpperCase())}
           </div>
           <div class="min-w-0 flex-1">
-            <h3 class="text-sm font-bold text-slate-900 truncate">${escapeHtml(displayName)}</h3>
-            <p class="text-xs text-slate-500 truncate">${escapeHtml(accountSubtitle)}</p>
+            <h3 class="text-base font-bold text-slate-900 truncate">${escapeHtml(displayName)}</h3>
+            <p class="text-[13px] text-slate-500 truncate">${escapeHtml(accountSubtitle)}</p>
           </div>
-          <span class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold shrink-0">
+          <span class="px-2.5 py-1 rounded-[6px] bg-emerald-50 text-emerald-700 text-[13px] font-semibold shrink-0">
             Cloud Sync
           </span>
         </div>
 
         <div class="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-center">
-          <div class="p-2 rounded-xl bg-slate-50">
-            <p class="text-[10px] text-slate-500">Xác thực</p>
-            <p class="text-xs font-bold text-slate-800">Supabase Auth</p>
+          <div class="p-2.5 rounded-[6px] bg-slate-50">
+            <p class="text-[13px] text-slate-500">Xác thực</p>
+            <p class="text-[13px] font-bold text-slate-800 mt-0.5">Supabase Auth</p>
           </div>
-          <div class="p-2 rounded-xl bg-slate-50">
-            <p class="text-[10px] text-slate-500">Lưu trữ</p>
-            <p class="text-xs font-bold text-slate-800">PostgreSQL RLS</p>
+          <div class="p-2.5 rounded-[6px] bg-slate-50">
+            <p class="text-[13px] text-slate-500">Lưu trữ</p>
+            <p class="text-[13px] font-bold text-slate-800 mt-0.5">PostgreSQL RLS</p>
           </div>
-          <div class="p-2 rounded-xl bg-slate-50">
-            <p class="text-[10px] text-slate-500">Mật khẩu</p>
-            <p class="text-xs font-bold text-slate-800">≥ ${SECURITY_POLICY.MIN_PASSWORD_LENGTH} ký tự</p>
+          <div class="p-2.5 rounded-[6px] bg-slate-50">
+            <p class="text-[13px] text-slate-500">Mật khẩu</p>
+            <p class="text-[13px] font-bold text-slate-800 mt-0.5">≥ ${SECURITY_POLICY.MIN_PASSWORD_LENGTH} ký tự</p>
           </div>
         </div>
       </section>
@@ -962,23 +962,23 @@ function renderSettingsTabHtml({ state }) {
         showLegacyMigration
           ? `
       <!-- Legacy Browser Data Migration to Supabase Cloud -->
-      <section class="bg-white rounded-3xl border border-emerald-200/90 p-4 shadow-sm space-y-3">
+      <section class="bg-white rounded-[6px] border border-emerald-200/90 p-4 shadow-sm space-y-3">
         <div class="flex items-start gap-2.5">
-          <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+          <span class="w-9 h-9 rounded-[6px] bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
             <i data-lucide="hard-drive-upload" class="w-4 h-4"></i>
           </span>
           <div>
-            <h3 class="text-sm font-bold text-slate-900">Đồng bộ dữ liệu cũ lên Cloud</h3>
-            <p class="text-[11px] text-slate-500 leading-relaxed">
+            <h3 class="text-lg font-bold text-slate-900">Đồng bộ dữ liệu cũ lên Cloud</h3>
+            <p class="text-[13px] text-slate-500 leading-relaxed mt-0.5">
               Phát hiện dữ liệu tài chính cũ lưu trên trình duyệt này. Bấm nút bên dưới để chuyển toàn bộ giao dịch, ví, danh mục, ngân sách, mục tiêu và mục đích riêng lên tài khoản Supabase của bạn.
             </p>
           </div>
         </div>
-        <div id="settings-migrate-msg" class="hidden rounded-xl px-3 py-2 text-xs"></div>
+        <div id="settings-migrate-msg" class="hidden rounded-[6px] px-3 py-2 text-[13px]"></div>
         <button
           type="button"
           data-plan-action="migrate-legacy-data"
-          class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 active:scale-[0.99] transition flex items-center justify-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
+          class="w-full min-h-[44px] h-11 py-2.5 px-4 rounded-[6px] bg-emerald-600 text-white text-[15px] font-semibold hover:bg-emerald-700 active:scale-95 transition flex items-center justify-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
         >
           <i data-lucide="cloud-upload" class="w-4 h-4"></i>
           <span>Đồng bộ dữ liệu cũ từ trình duyệt lên Cloud</span>
@@ -989,29 +989,29 @@ function renderSettingsTabHtml({ state }) {
       }
 
       <!-- Encrypted Backup Export -->
-      <section class="bg-white rounded-3xl border border-slate-200/80 p-4 shadow-sm space-y-3">
+      <section class="bg-white rounded-[6px] border border-slate-200/80 p-4 shadow-sm space-y-3">
         <div class="flex items-center gap-2.5">
-          <span class="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+          <span class="w-9 h-9 rounded-[6px] bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
             <i data-lucide="shield-check" class="w-4 h-4"></i>
           </span>
           <div>
-            <h3 class="text-sm font-bold text-slate-900">Sao lưu mã hóa (AES-GCM)</h3>
-            <p class="text-[11px] text-slate-500">Xuất toàn bộ dữ liệu thành tệp JSON đã mã hóa bằng mật khẩu</p>
+            <h3 class="text-lg font-bold text-slate-900">Sao lưu mã hóa (AES-GCM)</h3>
+            <p class="text-[13px] text-slate-500">Xuất toàn bộ dữ liệu thành tệp JSON đã mã hóa bằng mật khẩu</p>
           </div>
         </div>
 
-        <form id="settings-export-encrypted-form" class="space-y-2.5">
-          <div id="settings-export-msg" class="hidden rounded-xl px-3 py-2 text-xs"></div>
+        <form id="settings-export-encrypted-form" class="space-y-3">
+          <div id="settings-export-msg" class="hidden rounded-[6px] px-3 py-2 text-[13px]"></div>
           <input
             id="export-backup-password"
             type="password"
             autocomplete="new-password"
             placeholder="Nhập mật khẩu mã hóa (tối thiểu ${SECURITY_POLICY.MIN_PASSWORD_LENGTH} ký tự)"
-            class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            class="w-full min-h-[44px] h-11 rounded-[6px] border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
           <button
             type="submit"
-            class="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 active:scale-95 transition flex items-center justify-center gap-1.5"
+            class="w-full min-h-[44px] h-11 py-2.5 rounded-[6px] bg-indigo-600 text-white text-[15px] font-semibold hover:bg-indigo-700 active:scale-95 transition flex items-center justify-center gap-1.5"
           >
             <i data-lucide="download" class="w-4 h-4"></i>
             Tải bản sao lưu mã hóa (.json)
@@ -1020,35 +1020,35 @@ function renderSettingsTabHtml({ state }) {
       </section>
 
       <!-- Encrypted Backup Restore -->
-      <section class="bg-white rounded-3xl border border-slate-200/80 p-4 shadow-sm space-y-3">
+      <section class="bg-white rounded-[6px] border border-slate-200/80 p-4 shadow-sm space-y-3">
         <div class="flex items-center gap-2.5">
-          <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+          <span class="w-9 h-9 rounded-[6px] bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
             <i data-lucide="upload-cloud" class="w-4 h-4"></i>
           </span>
           <div>
-            <h3 class="text-sm font-bold text-slate-900">Khôi phục dữ liệu từ bản sao lưu</h3>
-            <p class="text-[11px] text-slate-500">Chọn tệp .json đã xuất trước đó và nhập mật khẩu giải mã</p>
+            <h3 class="text-lg font-bold text-slate-900">Khôi phục dữ liệu từ bản sao lưu</h3>
+            <p class="text-[13px] text-slate-500">Chọn tệp .json đã xuất trước đó và nhập mật khẩu giải mã</p>
           </div>
         </div>
 
-        <form id="settings-import-encrypted-form" class="space-y-2.5">
-          <div id="settings-import-msg" class="hidden rounded-xl px-3 py-2 text-xs"></div>
+        <form id="settings-import-encrypted-form" class="space-y-3">
+          <div id="settings-import-msg" class="hidden rounded-[6px] px-3 py-2 text-[13px]"></div>
           <input
             id="import-backup-file"
             type="file"
             accept=".json,application/json"
-            class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200"
+            class="block w-full min-h-[44px] text-[15px] text-slate-600 file:mr-3 file:py-2.5 file:px-3.5 file:rounded-[6px] file:border-0 file:text-[13px] file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200"
           />
           <input
             id="import-backup-password"
             type="password"
             autocomplete="current-password"
             placeholder="Mật khẩu giải mã bản sao lưu"
-            class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            class="w-full min-h-[44px] h-11 rounded-[6px] border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
           />
           <button
             type="submit"
-            class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 active:scale-95 transition flex items-center justify-center gap-1.5"
+            class="w-full min-h-[44px] h-11 py-2.5 rounded-[6px] bg-emerald-600 text-white text-[15px] font-semibold hover:bg-emerald-700 active:scale-95 transition flex items-center justify-center gap-1.5"
           >
             <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
             Giải mã &amp; Khôi phục dữ liệu
@@ -1057,22 +1057,22 @@ function renderSettingsTabHtml({ state }) {
       </section>
 
       <!-- Preferences & Account Actions -->
-      <section class="bg-white rounded-3xl border border-slate-200/80 p-2 shadow-sm divide-y divide-slate-100">
+      <section class="bg-white rounded-[6px] border border-slate-200/80 p-2 shadow-sm divide-y divide-slate-100">
         <button
           type="button"
           data-plan-action="toggle-balance"
-          class="w-full flex items-center justify-between p-3 text-left hover:bg-slate-50 rounded-2xl transition"
+          class="w-full min-h-[44px] flex items-center justify-between p-3.5 text-left hover:bg-slate-50 active:scale-95 rounded-[6px] transition"
         >
           <div class="flex items-center gap-3">
-            <span class="w-8 h-8 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center">
+            <span class="w-9 h-9 rounded-[6px] bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
               <i data-lucide="${isBalanceHidden ? 'eye' : 'eye-off'}" class="w-4 h-4"></i>
             </span>
             <div>
-              <p class="text-xs font-semibold text-slate-800">Ẩn số dư mặc định</p>
-              <p class="text-[11px] text-slate-500">${isBalanceHidden ? 'Đang bật chế độ riêng tư' : 'Đang hiển thị số tiền'}</p>
+              <p class="text-[15px] font-semibold text-slate-800">Ẩn số dư mặc định</p>
+              <p class="text-[13px] text-slate-500">${isBalanceHidden ? 'Đang bật chế độ riêng tư' : 'Đang hiển thị số tiền'}</p>
             </div>
           </div>
-          <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold ${isBalanceHidden ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-600'}">
+          <span class="px-2.5 py-1 rounded-[6px] text-[13px] font-semibold ${isBalanceHidden ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-600'}">
             ${isBalanceHidden ? 'Bật' : 'Tắt'}
           </span>
         </button>
@@ -1080,15 +1080,15 @@ function renderSettingsTabHtml({ state }) {
         <button
           type="button"
           data-plan-action="export-csv"
-          class="w-full flex items-center justify-between p-3 text-left hover:bg-slate-50 rounded-2xl transition"
+          class="w-full min-h-[44px] flex items-center justify-between p-3.5 text-left hover:bg-slate-50 active:scale-95 rounded-[6px] transition"
         >
           <div class="flex items-center gap-3">
-            <span class="w-8 h-8 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center">
+            <span class="w-9 h-9 rounded-[6px] bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
               <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
             </span>
             <div>
-              <p class="text-xs font-semibold text-slate-800">Xuất giao dịch ra CSV</p>
-              <p class="text-[11px] text-slate-500">Mở trực tiếp bằng Excel hoặc Google Sheets</p>
+              <p class="text-[15px] font-semibold text-slate-800">Xuất giao dịch ra CSV</p>
+              <p class="text-[13px] text-slate-500">Mở trực tiếp bằng Excel hoặc Google Sheets</p>
             </div>
           </div>
           <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400"></i>
@@ -1097,15 +1097,15 @@ function renderSettingsTabHtml({ state }) {
         <button
           type="button"
           data-plan-action="reset-data"
-          class="w-full flex items-center justify-between p-3 text-left hover:bg-rose-50/70 rounded-2xl transition"
+          class="w-full min-h-[44px] flex items-center justify-between p-3.5 text-left hover:bg-rose-50/70 active:scale-95 rounded-[6px] transition"
         >
           <div class="flex items-center gap-3">
-            <span class="w-8 h-8 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
+            <span class="w-9 h-9 rounded-[6px] bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
               <i data-lucide="trash-2" class="w-4 h-4"></i>
             </span>
             <div>
-              <p class="text-xs font-semibold text-rose-600">Đặt lại toàn bộ dữ liệu tài chính</p>
-              <p class="text-[11px] text-slate-500">Xóa giao dịch, ngân sách, mục tiêu (giữ lại tài khoản)</p>
+              <p class="text-[15px] font-semibold text-rose-600">Đặt lại toàn bộ dữ liệu tài chính</p>
+              <p class="text-[13px] text-slate-500">Xóa giao dịch, ngân sách, mục tiêu (giữ lại tài khoản)</p>
             </div>
           </div>
           <i data-lucide="chevron-right" class="w-4 h-4 text-rose-400"></i>
@@ -1114,15 +1114,15 @@ function renderSettingsTabHtml({ state }) {
         <button
           type="button"
           data-plan-action="logout"
-          class="w-full flex items-center justify-between p-3 text-left hover:bg-slate-50 rounded-2xl transition"
+          class="w-full min-h-[44px] flex items-center justify-between p-3.5 text-left hover:bg-slate-50 active:scale-95 rounded-[6px] transition"
         >
           <div class="flex items-center gap-3">
-            <span class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+            <span class="w-9 h-9 rounded-[6px] bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
               <i data-lucide="log-out" class="w-4 h-4"></i>
             </span>
             <div>
-              <p class="text-xs font-semibold text-slate-800">Đăng xuất tài khoản</p>
-              <p class="text-[11px] text-slate-500">Kết thúc phiên làm việc trên Supabase</p>
+              <p class="text-[15px] font-semibold text-slate-800">Đăng xuất tài khoản</p>
+              <p class="text-[13px] text-slate-500">Kết thúc phiên làm việc trên Supabase</p>
             </div>
           </div>
           <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400"></i>
@@ -1214,36 +1214,36 @@ function openPurposeModal({ existingPurpose = null, transactions = [], onSavePur
   modal.id = PLAN_MODAL_ID;
   modal.className = 'fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4';
   modal.innerHTML = `
-    <div class="w-full max-w-lg max-h-[92vh] bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden">
-      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
+    <div class="w-full max-w-lg max-h-[90dvh] bg-white rounded-t-[6px] sm:rounded-[6px] shadow-2xl flex flex-col overflow-hidden">
+      <div class="px-4 py-4 border-b border-slate-100 flex items-center justify-between gap-2 shrink-0">
         <div>
-          <h3 class="text-base font-bold text-slate-900">
+          <h3 class="text-lg font-bold text-slate-900">
             ${isEdit ? 'Chỉnh sửa Mục đích riêng' : 'Tạo Mục đích riêng mới'}
           </h3>
-          <p class="text-xs text-slate-500">Quỹ theo dõi ngân sách &amp; danh mục con chuyên biệt</p>
+          <p class="text-[13px] text-slate-500">Quỹ theo dõi ngân sách &amp; danh mục con chuyên biệt</p>
         </div>
-        <button type="button" data-modal-close class="w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center hover:bg-slate-200">
+        <button type="button" data-modal-close aria-label="Đóng" class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] bg-slate-100 text-slate-600 flex items-center justify-center hover:bg-slate-200 active:scale-95 transition">
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
       </div>
 
-      <form id="purpose-modal-form" class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-        <div id="purpose-modal-error" class="hidden rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700"></div>
+      <form id="purpose-modal-form" class="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-4 py-4 space-y-4">
+        <div id="purpose-modal-error" class="hidden rounded-[6px] bg-rose-50 border border-rose-200 px-3 py-2 text-[13px] text-rose-700"></div>
 
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1" for="purpose-name-input">Tên mục đích</label>
+          <label class="block text-[15px] font-semibold text-slate-700 mb-1.5" for="purpose-name-input">Tên mục đích</label>
           <input
             id="purpose-name-input"
             type="text"
             maxlength="80"
             placeholder="Ví dụ: Chiến dịch Giảm cân, Nuôi cá cảnh..."
             value="${escapeHtml(existingPurpose?.name || '')}"
-            class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            class="w-full min-h-[44px] h-11 rounded-[6px] border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
         </div>
 
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1" for="purpose-budget-input">Ngân sách dự kiến (VNĐ)</label>
+          <label class="block text-[15px] font-semibold text-slate-700 mb-1.5" for="purpose-budget-input">Ngân sách dự kiến (VNĐ)</label>
           <div class="relative">
             <input
               id="purpose-budget-input"
@@ -1252,18 +1252,18 @@ function openPurposeModal({ existingPurpose = null, transactions = [], onSavePur
               autocomplete="off"
               placeholder="Ví dụ: 5.000.000"
               value="${initialLimit > 0 ? escapeHtml(formatCurrencyVND(initialLimit, false).trim()) : ''}"
-              class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 pr-10 text-base font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              class="w-full min-h-[44px] h-11 rounded-[6px] border border-slate-200 px-3.5 py-2.5 pr-10 text-base font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
-            <span class="absolute right-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">₫</span>
+            <span class="absolute right-3.5 top-1/2 -translate-y-1/2 text-base font-bold text-slate-400">₫</span>
           </div>
-          <div class="flex flex-wrap gap-1.5 mt-2">
+          <div class="flex flex-wrap gap-2 mt-2">
             ${[2_000_000, 5_000_000, 10_000_000, 20_000_000]
               .map(
                 (preset) => `
                   <button
                     type="button"
                     data-purpose-preset="${preset}"
-                    class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 text-xs font-semibold text-slate-600 transition"
+                    class="min-h-[44px] h-11 px-3 py-2 rounded-[6px] bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 active:scale-95 text-[15px] font-semibold text-slate-600 transition"
                   >
                     ${preset / 1_000_000}tr
                   </button>
@@ -1275,12 +1275,12 @@ function openPurposeModal({ existingPurpose = null, transactions = [], onSavePur
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <span class="block text-xs font-semibold text-slate-700 mb-1.5">Biểu tượng</span>
-            <div id="purpose-icon-picker" class="flex flex-wrap gap-1.5"></div>
+            <span class="block text-[15px] font-semibold text-slate-700 mb-1.5">Biểu tượng</span>
+            <div id="purpose-icon-picker" class="flex flex-wrap gap-2"></div>
           </div>
           <div>
-            <span class="block text-xs font-semibold text-slate-700 mb-1.5">Màu sắc</span>
-            <div id="purpose-color-picker" class="flex flex-wrap gap-2 pt-0.5"></div>
+            <span class="block text-[15px] font-semibold text-slate-700 mb-1.5">Màu sắc</span>
+            <div id="purpose-color-picker" class="flex flex-wrap gap-2.5 pt-0.5"></div>
           </div>
         </div>
 
@@ -1288,10 +1288,10 @@ function openPurposeModal({ existingPurpose = null, transactions = [], onSavePur
           isEdit
             ? `
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1" for="purpose-status-select">Trạng thái</label>
+              <label class="block text-[15px] font-semibold text-slate-700 mb-1.5" for="purpose-status-select">Trạng thái</label>
               <select
                 id="purpose-status-select"
-                class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                class="w-full min-h-[44px] h-11 rounded-[6px] border border-slate-200 bg-slate-50 px-3 py-2.5 text-base font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               >
                 <option value="${PURPOSE_STATUSES.ACTIVE}" ${existingPurpose.status === PURPOSE_STATUSES.ACTIVE ? 'selected' : ''}>Đang hoạt động</option>
                 <option value="${PURPOSE_STATUSES.COMPLETED}" ${existingPurpose.status === PURPOSE_STATUSES.COMPLETED ? 'selected' : ''}>Hoàn thành</option>
@@ -1303,26 +1303,26 @@ function openPurposeModal({ existingPurpose = null, transactions = [], onSavePur
         }
 
         <div class="space-y-2 pt-1">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-slate-700">Danh mục con chuyên biệt</span>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[15px] font-semibold text-slate-700">Danh mục con chuyên biệt</span>
             <button
               type="button"
               id="add-purpose-sub-btn"
-              class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-semibold transition"
+              class="min-h-[44px] min-w-[44px] h-11 inline-flex items-center gap-1 px-3 py-2 rounded-[6px] bg-indigo-50 text-indigo-700 hover:bg-indigo-100 active:scale-95 text-[15px] font-semibold transition"
             >
-              <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+              <i data-lucide="plus" class="w-4 h-4"></i>
               Thêm danh mục con
             </button>
           </div>
-          <div id="purpose-subcategories-list" class="space-y-2"></div>
+          <div id="purpose-subcategories-list" class="space-y-2.5"></div>
         </div>
       </form>
 
-      <div class="px-5 py-3.5 border-t border-slate-100 bg-white flex items-center gap-2 shrink-0">
-        <button type="button" data-modal-close class="flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50">
+      <div class="sticky bottom-0 z-10 px-4 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-slate-100 bg-white flex items-center gap-3 shrink-0">
+        <button type="button" data-modal-close class="flex-1 min-h-[44px] h-11 py-2.5 rounded-[6px] border border-slate-200 text-base font-semibold text-slate-600 hover:bg-slate-50 active:scale-95 transition">
           Hủy
         </button>
-        <button type="submit" form="purpose-modal-form" class="flex-1 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 active:scale-95 transition">
+        <button type="submit" form="purpose-modal-form" class="flex-1 min-h-[44px] h-11 py-2.5 rounded-[6px] bg-indigo-600 text-white text-base font-semibold hover:bg-indigo-700 active:scale-95 transition">
           ${isEdit ? 'Lưu thay đổi' : 'Tạo mục đích'}
         </button>
       </div>
@@ -1347,7 +1347,7 @@ function openPurposeModal({ existingPurpose = null, transactions = [], onSavePur
         <button
           type="button"
           data-pick-icon="${escapeHtml(ic)}"
-          class="w-8 h-8 rounded-xl border flex items-center justify-center transition ${
+          class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] border flex items-center justify-center active:scale-95 transition ${
             selected
               ? 'border-indigo-500 bg-indigo-50 text-indigo-600 ring-2 ring-indigo-500/20'
               : 'border-slate-200 bg-white text-slate-500 hover:border-slate-300'
@@ -1369,7 +1369,7 @@ function openPurposeModal({ existingPurpose = null, transactions = [], onSavePur
           type="button"
           data-pick-color="${escapeHtml(hex)}"
           aria-label="Chọn màu ${escapeHtml(hex)}"
-          class="w-7 h-7 rounded-full transition ${
+          class="w-8 h-8 rounded-[6px] active:scale-95 transition ${
             selected ? 'ring-2 ring-offset-2 ring-slate-900 scale-110' : 'hover:scale-105'
           }"
           style="background-color: ${escapeHtml(hex)};"
@@ -1409,16 +1409,16 @@ function openPurposeModal({ existingPurpose = null, transactions = [], onSavePur
               maxlength="60"
               placeholder="Tên danh mục con ${idx + 1}..."
               value="${escapeHtml(row.name)}"
-              class="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              class="flex-1 min-h-[44px] h-11 rounded-[6px] border border-slate-200 px-3 py-2 text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
             <button
               type="button"
               data-remove-sub="${idx}"
               title="${escapeHtml(deleteTitle)}"
               ${disableDelete ? 'disabled' : ''}
-              class="w-8 h-8 rounded-xl border border-slate-200 text-slate-400 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center shrink-0 transition"
+              class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] border border-slate-200 text-slate-400 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed active:scale-95 flex items-center justify-center shrink-0 transition"
             >
-              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
             </button>
           </div>
         `;
@@ -1585,23 +1585,23 @@ function renderPurposesListHtml({ purposes, transactions, isBalanceHidden }) {
     const subCategories = Array.isArray(purpose.subCategories) ? purpose.subCategories : [];
 
     return `
-      <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm space-y-3 ${muted ? 'opacity-75' : ''}">
+      <div class="bg-white rounded-[6px] border border-slate-200/80 p-4 shadow-sm space-y-3 ${muted ? 'opacity-75' : ''}">
         <div class="flex items-start justify-between gap-2">
           <div class="flex items-center gap-2.5 min-w-0">
             <span
-              class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+              class="w-10 h-10 rounded-[6px] flex items-center justify-center shrink-0"
               style="background-color: ${escapeHtml(hex)}1a; color: ${escapeHtml(hex)};"
             >
               <i data-lucide="${escapeHtml(purpose.icon || 'sparkles')}" class="w-5 h-5"></i>
             </span>
             <div class="min-w-0">
               <div class="flex items-center gap-1.5 flex-wrap">
-                <h3 class="text-sm font-bold text-slate-900 truncate">${escapeHtml(purpose.name)}</h3>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusMeta.badgeClass}">
+                <h3 class="text-base font-bold text-slate-900 truncate">${escapeHtml(purpose.name)}</h3>
+                <span class="px-2 py-0.5 rounded-[6px] text-[13px] font-semibold border ${statusMeta.badgeClass}">
                   ${escapeHtml(statusMeta.label)}
                 </span>
               </div>
-              <p class="text-[11px] text-slate-500 mt-0.5">
+              <p class="text-[13px] text-slate-500 mt-0.5">
                 Đã chi ${escapeHtml(formatMaybeHidden(metrics.totalExpense))} / ${escapeHtml(formatMaybeHidden(purpose.budgetLimit || 0))}
               </p>
             </div>
@@ -1612,17 +1612,17 @@ function renderPurposesListHtml({ purposes, transactions, isBalanceHidden }) {
               type="button"
               data-edit-purpose="${escapeHtml(purpose.id)}"
               aria-label="Sửa mục đích"
-              class="w-8 h-8 rounded-xl text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 flex items-center justify-center transition"
+              class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 active:scale-95 flex items-center justify-center transition"
             >
-              <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+              <i data-lucide="pencil" class="w-4 h-4"></i>
             </button>
             <button
               type="button"
               data-delete-purpose="${escapeHtml(purpose.id)}"
               aria-label="Xóa hoặc lưu trữ mục đích"
-              class="w-8 h-8 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition"
+              class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] text-slate-400 hover:text-rose-600 hover:bg-rose-50 active:scale-95 flex items-center justify-center transition"
             >
-              <i data-lucide="${muted ? 'archive' : 'trash-2'}" class="w-3.5 h-3.5"></i>
+              <i data-lucide="${muted ? 'archive' : 'trash-2'}" class="w-4 h-4"></i>
             </button>
           </div>
         </div>
@@ -1631,8 +1631,8 @@ function renderPurposesListHtml({ purposes, transactions, isBalanceHidden }) {
           <div class="h-full rounded-full ${style.barColor} transition-all" style="width: ${pct}%;"></div>
         </div>
 
-        <div class="flex items-center justify-between text-[11px] gap-2">
-          <span class="px-2 py-0.5 rounded-full font-semibold border ${style.badgeClass}">
+        <div class="flex items-center justify-between text-[13px] gap-2">
+          <span class="px-2 py-0.5 rounded-[6px] font-semibold border ${style.badgeClass}">
             ${escapeHtml(style.label)} · ${Number(metrics.percentUsed || 0).toFixed(0)}%
           </span>
           <div class="text-right">
@@ -1650,12 +1650,12 @@ function renderPurposesListHtml({ purposes, transactions, isBalanceHidden }) {
         ${
           subCategories.length > 0
             ? `
-            <div class="flex flex-wrap gap-1.5 pt-0.5">
+            <div class="flex items-center gap-1.5 overflow-x-auto snap-x no-scrollbar pt-0.5">
               ${subCategories
                 .slice(0, 4)
                 .map(
                   (sc) => `
-                    <span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-[10px] font-medium">
+                    <span class="shrink-0 snap-start px-2.5 py-1 rounded-[6px] bg-slate-100 text-slate-600 text-[13px] font-medium">
                       ${escapeHtml(sc.name)}
                     </span>
                   `
@@ -1663,7 +1663,7 @@ function renderPurposesListHtml({ purposes, transactions, isBalanceHidden }) {
                 .join('')}
               ${
                 subCategories.length > 4
-                  ? `<span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-500 text-[10px] font-medium">+${subCategories.length - 4}</span>`
+                  ? `<span class="shrink-0 snap-start px-2.5 py-1 rounded-[6px] bg-slate-100 text-slate-500 text-[13px] font-medium">+${subCategories.length - 4}</span>`
                   : ''
               }
             </div>
@@ -1671,14 +1671,14 @@ function renderPurposesListHtml({ purposes, transactions, isBalanceHidden }) {
             : ''
         }
 
-        <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
+        <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
           <button
             type="button"
             data-open-purpose="${escapeHtml(purpose.id)}"
-            class="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-700"
+            class="min-h-[44px] h-11 inline-flex items-center gap-1 text-[15px] font-semibold text-indigo-600 hover:text-indigo-700 active:scale-95 transition"
           >
             <span>Xem chi tiết &amp; biểu đồ</span>
-            <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+            <i data-lucide="chevron-right" class="w-4 h-4"></i>
           </button>
           ${
             !muted
@@ -1686,9 +1686,9 @@ function renderPurposesListHtml({ purposes, transactions, isBalanceHidden }) {
               <button
                 type="button"
                 data-add-purpose-tx="${escapeHtml(purpose.id)}"
-                class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-semibold transition"
+                class="min-h-[44px] min-w-[44px] h-11 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[6px] bg-indigo-50 text-indigo-700 hover:bg-indigo-100 active:scale-95 text-[15px] font-semibold transition"
               >
-                <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
+                <i data-lucide="plus-circle" class="w-4 h-4"></i>
                 Ghi giao dịch
               </button>
             `
@@ -1700,30 +1700,59 @@ function renderPurposesListHtml({ purposes, transactions, isBalanceHidden }) {
   };
 
   return `
-    <div class="space-y-4">
+    <div class="space-y-5">
       <div class="flex items-center justify-between gap-2">
         <div>
-          <p class="text-xs font-medium text-slate-500">Quỹ chiến dịch &amp; mục đích riêng</p>
-          <p class="text-sm font-bold text-slate-900">${activeOnly.length} mục đích đang chạy / ${purposes.length} tổng cộng</p>
+          <p class="text-[13px] font-medium text-slate-500">Quỹ chiến dịch &amp; mục đích riêng</p>
+          <p class="text-base font-bold text-slate-900">${activeOnly.length} mục đích đang chạy / ${purposes.length} tổng cộng</p>
         </div>
         <button
           type="button"
           data-plan-action="add-purpose"
-          class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 active:scale-95 transition shadow-sm"
+          class="min-h-[44px] min-w-[44px] h-11 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[6px] bg-indigo-600 text-white text-[15px] font-semibold hover:bg-indigo-700 active:scale-95 transition shadow-sm"
         >
           <i data-lucide="plus" class="w-4 h-4"></i>
           Tạo mục đích
         </button>
       </div>
 
+      ${
+        activeAndCompleted.length > 0
+          ? `
+          <div class="flex items-center gap-2 overflow-x-auto snap-x no-scrollbar py-0.5">
+            ${activeAndCompleted
+              .map((p) => {
+                const pHex = resolveSafeHexColor(p.color, '#4f46e5');
+                return `
+                  <button
+                    type="button"
+                    data-open-purpose="${escapeHtml(p.id)}"
+                    class="shrink-0 snap-start min-h-[44px] h-11 px-3.5 rounded-[6px] bg-white border border-slate-200/80 shadow-xs inline-flex items-center gap-2 text-[15px] font-semibold text-slate-700 hover:border-indigo-300 active:scale-95 transition"
+                  >
+                    <span
+                      class="w-6 h-6 rounded-[6px] flex items-center justify-center shrink-0"
+                      style="background-color: ${escapeHtml(pHex)}1a; color: ${escapeHtml(pHex)};"
+                    >
+                      <i data-lucide="${escapeHtml(p.icon || 'sparkles')}" class="w-3.5 h-3.5"></i>
+                    </span>
+                    <span class="max-w-[140px] truncate">${escapeHtml(p.name)}</span>
+                  </button>
+                `;
+              })
+              .join('')}
+          </div>
+        `
+          : ''
+      }
+
       <!-- Overall Active Purposes Banner -->
-      <div class="bg-white rounded-3xl border border-slate-200/80 p-4 shadow-sm space-y-3">
+      <div class="bg-white rounded-[6px] border border-slate-200/80 p-4 shadow-sm space-y-3">
         <div class="flex items-center justify-between gap-2">
           <div>
-            <p class="text-xs font-medium text-slate-500">Tổng ngân sách các mục đích đang chạy</p>
+            <p class="text-[13px] font-medium text-slate-500">Tổng ngân sách các mục đích đang chạy</p>
             <p class="text-lg font-bold text-slate-900 mt-0.5">${escapeHtml(formatMaybeHidden(totalBudget))}</p>
           </div>
-          <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${overallStyle.badgeClass}">
+          <span class="px-2.5 py-1 rounded-[6px] text-[13px] font-semibold border ${overallStyle.badgeClass}">
             ${escapeHtml(overallStyle.label)}
           </span>
         </div>
@@ -1735,7 +1764,7 @@ function renderPurposesListHtml({ purposes, transactions, isBalanceHidden }) {
           ></div>
         </div>
 
-        <div class="flex items-center justify-between text-xs text-slate-600">
+        <div class="flex items-center justify-between text-[13px] text-slate-600">
           <span>Đã chi: <strong class="text-slate-900">${escapeHtml(formatMaybeHidden(totalSpent))}</strong></span>
           <span>
             ${Number(overallHealth.remaining) >= 0 ? 'Còn lại:' : 'Vượt:'}
@@ -1750,12 +1779,12 @@ function renderPurposesListHtml({ purposes, transactions, isBalanceHidden }) {
       ${
         activeAndCompleted.length === 0
           ? `
-          <div class="bg-white rounded-3xl border border-dashed border-slate-200 p-8 text-center">
-            <div class="w-11 h-11 rounded-2xl bg-indigo-50 text-indigo-600 mx-auto flex items-center justify-center mb-3">
+          <div class="bg-white rounded-[6px] border border-dashed border-slate-200 p-6 text-center">
+            <div class="w-11 h-11 rounded-[6px] bg-indigo-50 text-indigo-600 mx-auto flex items-center justify-center mb-3">
               <i data-lucide="sparkles" class="w-5 h-5"></i>
             </div>
-            <p class="text-sm font-semibold text-slate-800">Chưa có mục đích riêng nào</p>
-            <p class="text-xs text-slate-500 mt-1">Tạo quỹ riêng cho chiến dịch giảm cân, khóa học, hoặc sở thích cá nhân.</p>
+            <p class="text-base font-bold text-slate-800">Chưa có mục đích riêng nào</p>
+            <p class="text-[15px] text-slate-500 mt-1">Tạo quỹ riêng cho chiến dịch giảm cân, khóa học, hoặc sở thích cá nhân.</p>
           </div>
         `
           : `<div class="space-y-3">${activeAndCompleted.map((p) => renderPurposeCard(p, false)).join('')}</div>`
@@ -1765,8 +1794,8 @@ function renderPurposesListHtml({ purposes, transactions, isBalanceHidden }) {
       ${
         archivedPurposes.length > 0
           ? `
-          <div class="space-y-2 pt-2">
-            <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Đã lưu trữ (${archivedPurposes.length})</p>
+          <div class="space-y-2.5 pt-2">
+            <p class="text-[13px] font-semibold uppercase tracking-wider text-slate-400">Đã lưu trữ (${archivedPurposes.length})</p>
             <div class="space-y-3">
               ${archivedPurposes.map((p) => renderPurposeCard(p, true)).join('')}
             </div>
@@ -1811,13 +1840,13 @@ function renderPurposeDetailHtml({ purpose, transactions, wallets, isBalanceHidd
   return {
     breakdown,
     html: `
-      <div class="space-y-4">
+      <div class="space-y-5">
         <!-- Detail Top Bar -->
         <div class="flex items-center justify-between gap-2">
           <button
             type="button"
             data-purpose-action="back-to-list"
-            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 shadow-sm"
+            class="min-h-[44px] min-w-[44px] h-11 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[6px] bg-white border border-slate-200 text-[15px] font-semibold text-slate-700 hover:bg-slate-50 active:scale-95 shadow-sm transition"
           >
             <i data-lucide="arrow-left" class="w-4 h-4"></i>
             <span>Danh sách</span>
@@ -1830,9 +1859,9 @@ function renderPurposeDetailHtml({ purpose, transactions, wallets, isBalanceHidd
                 <button
                   type="button"
                   data-add-purpose-tx="${escapeHtml(purpose.id)}"
-                  class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 shadow-sm transition"
+                  class="min-h-[44px] min-w-[44px] h-11 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[6px] bg-indigo-600 text-white text-[15px] font-semibold hover:bg-indigo-700 active:scale-95 shadow-sm transition"
                 >
-                  <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                  <i data-lucide="plus" class="w-4 h-4"></i>
                   <span>Giao dịch</span>
                 </button>
               `
@@ -1842,39 +1871,39 @@ function renderPurposeDetailHtml({ purpose, transactions, wallets, isBalanceHidd
               type="button"
               data-edit-purpose="${escapeHtml(purpose.id)}"
               aria-label="Sửa mục đích"
-              class="w-8 h-8 rounded-xl bg-white border border-slate-200 text-slate-600 hover:text-indigo-600 flex items-center justify-center"
+              class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] bg-white border border-slate-200 text-slate-600 hover:text-indigo-600 active:scale-95 flex items-center justify-center transition"
             >
-              <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+              <i data-lucide="pencil" class="w-4 h-4"></i>
             </button>
             <button
               type="button"
               data-delete-purpose="${escapeHtml(purpose.id)}"
               aria-label="Xóa hoặc lưu trữ mục đích"
-              class="w-8 h-8 rounded-xl bg-white border border-slate-200 text-slate-600 hover:text-rose-600 flex items-center justify-center"
+              class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] bg-white border border-slate-200 text-slate-600 hover:text-rose-600 active:scale-95 flex items-center justify-center transition"
             >
-              <i data-lucide="${isArchived ? 'archive' : 'trash-2'}" class="w-3.5 h-3.5"></i>
+              <i data-lucide="${isArchived ? 'archive' : 'trash-2'}" class="w-4 h-4"></i>
             </button>
           </div>
         </div>
 
         <!-- Purpose Budget Progress Card -->
-        <section class="bg-white rounded-3xl border border-slate-200/80 p-4 shadow-sm space-y-3.5">
+        <section class="bg-white rounded-[6px] border border-slate-200/80 p-4 shadow-sm space-y-3.5">
           <div class="flex items-start justify-between gap-2">
             <div class="flex items-center gap-3 min-w-0">
               <span
-                class="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
+                class="w-11 h-11 rounded-[6px] flex items-center justify-center shrink-0"
                 style="background-color: ${escapeHtml(hex)}1a; color: ${escapeHtml(hex)};"
               >
                 <i data-lucide="${escapeHtml(purpose.icon || 'sparkles')}" class="w-5 h-5"></i>
               </span>
               <div class="min-w-0">
                 <div class="flex items-center gap-2 flex-wrap">
-                  <h2 class="text-base font-bold text-slate-900 truncate">${escapeHtml(purpose.name)}</h2>
-                  <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusMeta.badgeClass}">
+                  <h2 class="text-lg font-bold text-slate-900 truncate">${escapeHtml(purpose.name)}</h2>
+                  <span class="px-2 py-0.5 rounded-[6px] text-[13px] font-semibold border ${statusMeta.badgeClass}">
                     ${escapeHtml(statusMeta.label)}
                   </span>
                 </div>
-                <p class="text-xs text-slate-500 mt-0.5">
+                <p class="text-[13px] text-slate-500 mt-0.5">
                   Hạn mức: <strong class="text-slate-800">${escapeHtml(formatMaybeHidden(purpose.budgetLimit || 0))}</strong>
                 </p>
               </div>
@@ -1887,7 +1916,7 @@ function renderPurposeDetailHtml({ purpose, transactions, wallets, isBalanceHidd
                   type="button"
                   data-toggle-purpose-status="${escapeHtml(purpose.id)}"
                   data-next-status="${escapeHtml(nextToggleStatus)}"
-                  class="shrink-0 px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 text-[11px] font-semibold text-slate-600 transition"
+                  class="shrink-0 min-h-[44px] h-11 px-3 py-2 rounded-[6px] bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 active:scale-95 text-[13px] font-semibold text-slate-700 transition"
                 >
                   ${escapeHtml(toggleLabel)}
                 </button>
@@ -1897,11 +1926,11 @@ function renderPurposeDetailHtml({ purpose, transactions, wallets, isBalanceHidd
           </div>
 
           <div class="space-y-1.5">
-            <div class="flex items-center justify-between text-xs">
+            <div class="flex items-center justify-between text-[13px] gap-2">
               <span class="text-slate-600">
                 Đã chi: <strong class="text-slate-900">${escapeHtml(formatMaybeHidden(metrics.totalExpense))}</strong>
               </span>
-              <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${style.badgeClass}">
+              <span class="px-2 py-0.5 rounded-[6px] text-[13px] font-semibold border ${style.badgeClass}">
                 ${escapeHtml(style.label)} · ${Number(metrics.percentUsed || 0).toFixed(1)}%
               </span>
             </div>
@@ -1911,23 +1940,23 @@ function renderPurposeDetailHtml({ purpose, transactions, wallets, isBalanceHidd
           </div>
 
           <div class="grid grid-cols-3 gap-2 pt-1">
-            <div class="rounded-2xl bg-slate-50 p-2.5">
-              <p class="text-[10px] font-medium text-slate-500">
+            <div class="rounded-[6px] bg-slate-50 p-3">
+              <p class="text-[13px] font-medium text-slate-500">
                 ${Number(metrics.remainingBudget) >= 0 ? 'Còn lại' : 'Vượt hạn mức'}
               </p>
-              <p class="text-xs font-bold ${style.textClass} mt-0.5 truncate">
+              <p class="text-base font-bold ${style.textClass} mt-0.5 truncate">
                 ${escapeHtml(formatMaybeHidden(Math.abs(Number(metrics.remainingBudget) || 0)))}
               </p>
             </div>
-            <div class="rounded-2xl bg-slate-50 p-2.5">
-              <p class="text-[10px] font-medium text-slate-500">Thu / Tài trợ</p>
-              <p class="text-xs font-bold text-emerald-600 mt-0.5 truncate">
+            <div class="rounded-[6px] bg-slate-50 p-3">
+              <p class="text-[13px] font-medium text-slate-500">Thu / Tài trợ</p>
+              <p class="text-base font-bold text-emerald-600 mt-0.5 truncate">
                 ${escapeHtml(formatMaybeHidden(metrics.totalIncome))}
               </p>
             </div>
-            <div class="rounded-2xl bg-slate-50 p-2.5">
-              <p class="text-[10px] font-medium text-slate-500">Chi ròng</p>
-              <p class="text-xs font-bold text-slate-900 mt-0.5 truncate">
+            <div class="rounded-[6px] bg-slate-50 p-3">
+              <p class="text-[13px] font-medium text-slate-500">Chi ròng</p>
+              <p class="text-base font-bold text-slate-900 mt-0.5 truncate">
                 ${escapeHtml(formatMaybeHidden(metrics.netSpent))}
               </p>
             </div>
@@ -1935,29 +1964,29 @@ function renderPurposeDetailHtml({ purpose, transactions, wallets, isBalanceHidd
         </section>
 
         <!-- Sub-category Breakdown Chart & Legend -->
-        <section class="bg-white rounded-3xl border border-slate-200/80 p-4 shadow-sm space-y-4">
+        <section class="bg-white rounded-[6px] border border-slate-200/80 p-4 shadow-sm space-y-4">
           <div class="flex items-center justify-between">
             <div>
-              <h3 class="text-sm font-bold text-slate-900">Cơ cấu chi tiêu theo danh mục con</h3>
-              <p class="text-[11px] text-slate-500">Phân bổ chi tiêu trong ${escapeHtml(purpose.name)}</p>
+              <h3 class="text-lg font-bold text-slate-900">Cơ cấu chi tiêu theo danh mục con</h3>
+              <p class="text-[13px] text-slate-500">Phân bổ chi tiêu trong ${escapeHtml(purpose.name)}</p>
             </div>
           </div>
 
           ${
             breakdown.length === 0
               ? `
-              <div class="rounded-2xl border border-dashed border-slate-200 p-6 text-center space-y-2">
-                <p class="text-xs font-semibold text-slate-700">Chưa có khoản chi nào cho mục đích này</p>
-                <p class="text-[11px] text-slate-500">Ghi giao dịch để xem biểu đồ tỷ trọng từng danh mục con.</p>
+              <div class="rounded-[6px] border border-dashed border-slate-200 p-6 text-center space-y-2.5">
+                <p class="text-base font-bold text-slate-800">Chưa có khoản chi nào cho mục đích này</p>
+                <p class="text-[13px] text-slate-500">Ghi giao dịch để xem biểu đồ tỷ trọng từng danh mục con.</p>
                 ${
                   !isArchived
                     ? `
                     <button
                       type="button"
                       data-add-purpose-tx="${escapeHtml(purpose.id)}"
-                      class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100 transition"
+                      class="min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[6px] bg-indigo-50 text-indigo-700 text-[15px] font-semibold hover:bg-indigo-100 active:scale-95 transition"
                     >
-                      <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                      <i data-lucide="plus" class="w-4 h-4"></i>
                       Ghi giao dịch đầu tiên
                     </button>
                   `
@@ -1969,27 +1998,27 @@ function renderPurposeDetailHtml({ purpose, transactions, wallets, isBalanceHidd
               <div class="relative h-48 flex items-center justify-center">
                 <canvas id="purpose-subcategory-chart"></canvas>
               </div>
-              <div class="space-y-2.5">
+              <div class="space-y-3">
                 ${breakdown
                   .map((item) => {
                     const sc = item.subCategory || {};
                     const scHex = resolveSafeHexColor(sc.color, '#64748b');
                     const itemPct = Math.min(100, Math.max(0, Number(item.percentage) || 0));
                     return `
-                      <div class="space-y-1">
-                        <div class="flex items-center justify-between gap-2 text-xs">
+                      <div class="space-y-1.5">
+                        <div class="flex items-center justify-between gap-2">
                           <div class="flex items-center gap-2 min-w-0">
                             <span
-                              class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
+                              class="w-8 h-8 rounded-[6px] flex items-center justify-center shrink-0"
                               style="background-color: ${escapeHtml(scHex)}1a; color: ${escapeHtml(scHex)};"
                             >
-                              <i data-lucide="${escapeHtml(sc.icon || 'tag')}" class="w-3.5 h-3.5"></i>
+                              <i data-lucide="${escapeHtml(sc.icon || 'tag')}" class="w-4 h-4"></i>
                             </span>
-                            <span class="font-semibold text-slate-800 truncate">${escapeHtml(sc.name || 'Khác')}</span>
+                            <span class="text-[15px] font-semibold text-slate-800 truncate">${escapeHtml(sc.name || 'Khác')}</span>
                           </div>
                           <div class="text-right shrink-0">
-                            <span class="font-bold text-slate-900 tabular-nums">${escapeHtml(formatMaybeHidden(item.amount))}</span>
-                            <span class="text-[11px] text-slate-500 ml-1">(${Number(item.percentage || 0).toFixed(1)}%)</span>
+                            <span class="text-base font-bold text-slate-900 tabular-nums">${escapeHtml(formatMaybeHidden(item.amount))}</span>
+                            <span class="text-[13px] text-slate-500 ml-1">(${Number(item.percentage || 0).toFixed(1)}%)</span>
                           </div>
                         </div>
                         <div class="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
@@ -2005,13 +2034,13 @@ function renderPurposeDetailHtml({ purpose, transactions, wallets, isBalanceHidd
         </section>
 
         <!-- Itemized Line Items & Vendor Insights (BR-ITEM-03) -->
-        <section class="bg-white rounded-3xl border border-slate-200/80 p-4 shadow-sm space-y-4">
+        <section class="bg-white rounded-[6px] border border-slate-200/80 p-4 shadow-sm space-y-4">
           <div class="flex items-center justify-between gap-2">
             <div>
-              <h3 class="text-sm font-bold text-slate-900">Chi tiêu theo Món &amp; Nơi mua</h3>
-              <p class="text-[11px] text-slate-500">Tổng hợp từ các giao dịch đã tách chi tiết món</p>
+              <h3 class="text-lg font-bold text-slate-900">Chi tiêu theo Món &amp; Nơi mua</h3>
+              <p class="text-[13px] text-slate-500">Tổng hợp từ các giao dịch đã tách chi tiết món</p>
             </div>
-            <span class="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+            <span class="w-9 h-9 rounded-[6px] bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
               <i data-lucide="receipt" class="w-4 h-4"></i>
             </span>
           </div>
@@ -2019,9 +2048,9 @@ function renderPurposeDetailHtml({ purpose, transactions, wallets, isBalanceHidd
           ${
             !hasItemInsights
               ? `
-              <div class="rounded-2xl border border-dashed border-slate-200 p-5 text-center space-y-1.5">
-                <p class="text-xs font-semibold text-slate-700">Chưa có dữ liệu tách món</p>
-                <p class="text-[11px] text-slate-500">
+              <div class="rounded-[6px] border border-dashed border-slate-200 p-5 text-center space-y-1.5">
+                <p class="text-base font-bold text-slate-800">Chưa có dữ liệu tách món</p>
+                <p class="text-[13px] text-slate-500">
                   Khi thêm giao dịch, bật <strong>+ Tách chi tiết từng món / Combo</strong> để theo dõi giá &amp; nơi mua.
                 </p>
               </div>
@@ -2031,30 +2060,30 @@ function renderPurposeDetailHtml({ purpose, transactions, wallets, isBalanceHidd
                 ${
                   topItems.length > 0
                     ? `
-                    <div class="space-y-2">
-                      <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Top món chi nhiều nhất</p>
-                      <div class="divide-y divide-slate-100 rounded-2xl border border-slate-100 bg-slate-50/50">
+                    <div class="space-y-2.5">
+                      <p class="text-[13px] font-bold uppercase tracking-wider text-slate-500">Top món chi nhiều nhất</p>
+                      <div class="divide-y divide-slate-100 rounded-[6px] border border-slate-100 bg-slate-50/50">
                         ${topItems
                           .map(
                             (entry, idx) => `
-                              <div class="px-3 py-2.5 flex items-center justify-between gap-2">
+                              <div class="p-3.5 flex items-center justify-between gap-2">
                                 <div class="flex items-center gap-2.5 min-w-0">
-                                  <span class="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-bold flex items-center justify-center shrink-0">
+                                  <span class="w-6 h-6 rounded-[6px] bg-indigo-100 text-indigo-700 text-[13px] font-bold flex items-center justify-center shrink-0">
                                     ${idx + 1}
                                   </span>
                                   <div class="min-w-0">
-                                    <p class="text-xs font-bold text-slate-900 truncate">${escapeHtml(entry.itemName)}</p>
-                                    <div class="flex items-center gap-1.5 flex-wrap mt-0.5 text-[10px] text-slate-500">
+                                    <p class="text-base font-bold text-slate-900 truncate">${escapeHtml(entry.itemName)}</p>
+                                    <div class="flex items-center gap-1.5 flex-wrap mt-0.5 text-[13px] text-slate-500">
                                       ${
                                         entry.vendorOrNote
-                                          ? `<span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-white border border-slate-200/80 text-slate-600 font-medium max-w-[140px] truncate"><i data-lucide="map-pin" class="w-2.5 h-2.5 shrink-0 text-indigo-500"></i>${escapeHtml(entry.vendorOrNote)}</span>`
+                                          ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] bg-white border border-slate-200/80 text-slate-600 font-medium max-w-[160px] truncate"><i data-lucide="map-pin" class="w-3 h-3 shrink-0 text-indigo-500"></i>${escapeHtml(entry.vendorOrNote)}</span>`
                                           : ''
                                       }
                                       <span>SL: <strong class="text-slate-700">${escapeHtml(entry.totalQty)}</strong></span>
                                     </div>
                                   </div>
                                 </div>
-                                <span class="text-xs font-bold text-slate-900 tabular-nums shrink-0">
+                                <span class="text-base font-bold text-slate-900 tabular-nums shrink-0">
                                   ${escapeHtml(formatMaybeHidden(entry.totalSpent))}
                                 </span>
                               </div>
@@ -2070,24 +2099,24 @@ function renderPurposeDetailHtml({ purpose, transactions, wallets, isBalanceHidd
                 ${
                   byVendor.length > 0
                     ? `
-                    <div class="space-y-2">
-                      <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Phân bổ theo nơi mua / nguồn</p>
-                      <div class="space-y-2.5">
+                    <div class="space-y-2.5">
+                      <p class="text-[13px] font-bold uppercase tracking-wider text-slate-500">Phân bổ theo nơi mua / nguồn</p>
+                      <div class="space-y-3">
                         ${byVendor
                           .map((v) => {
                             const vendorPct = Math.min(100, Math.max(0, Number(v.percent) || 0));
                             return `
-                              <div class="space-y-1">
-                                <div class="flex items-center justify-between gap-2 text-xs">
+                              <div class="space-y-1.5">
+                                <div class="flex items-center justify-between gap-2">
                                   <div class="flex items-center gap-2 min-w-0">
-                                    <span class="w-6 h-6 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
-                                      <i data-lucide="store" class="w-3.5 h-3.5"></i>
+                                    <span class="w-7 h-7 rounded-[6px] bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+                                      <i data-lucide="store" class="w-4 h-4"></i>
                                     </span>
-                                    <span class="font-semibold text-slate-800 truncate">${escapeHtml(v.vendor)}</span>
+                                    <span class="text-[15px] font-semibold text-slate-800 truncate">${escapeHtml(v.vendor)}</span>
                                   </div>
                                   <div class="text-right shrink-0">
-                                    <span class="font-bold text-slate-900 tabular-nums">${escapeHtml(formatMaybeHidden(v.totalSpent))}</span>
-                                    <span class="text-[11px] text-slate-500 ml-1">(${Number(v.percent || 0).toFixed(1)}%)</span>
+                                    <span class="text-base font-bold text-slate-900 tabular-nums">${escapeHtml(formatMaybeHidden(v.totalSpent))}</span>
+                                    <span class="text-[13px] text-slate-500 ml-1">(${Number(v.percent || 0).toFixed(1)}%)</span>
                                   </div>
                                 </div>
                                 <div class="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
@@ -2108,10 +2137,10 @@ function renderPurposeDetailHtml({ purpose, transactions, wallets, isBalanceHidd
         </section>
 
         <!-- Purpose Transaction List -->
-        <section class="space-y-2.5">
+        <section class="space-y-3">
           <div class="flex items-center justify-between px-0.5">
-            <h3 class="text-sm font-bold text-slate-900">Giao dịch thuộc mục đích này</h3>
-            <span class="px-2 py-0.5 rounded-full bg-slate-200/70 text-slate-700 text-[11px] font-semibold">
+            <h3 class="text-lg font-bold text-slate-900">Giao dịch thuộc mục đích này</h3>
+            <span class="px-2.5 py-0.5 rounded-[6px] bg-slate-200/70 text-slate-700 text-[13px] font-semibold">
               ${purposeTransactions.length}
             </span>
           </div>
@@ -2119,9 +2148,9 @@ function renderPurposeDetailHtml({ purpose, transactions, wallets, isBalanceHidd
           ${
             groups.length === 0
               ? `
-              <div class="bg-white rounded-2xl border border-dashed border-slate-200 p-6 text-center">
-                <p class="text-xs font-semibold text-slate-700">Chưa có giao dịch nào</p>
-                <p class="text-[11px] text-slate-500 mt-1">Các khoản thu/chi gắn mục đích này sẽ xuất hiện tại đây.</p>
+              <div class="bg-white rounded-[6px] border border-dashed border-slate-200 p-6 text-center">
+                <p class="text-base font-bold text-slate-800">Chưa có giao dịch nào</p>
+                <p class="text-[13px] text-slate-500 mt-1">Các khoản thu/chi gắn mục đích này sẽ xuất hiện tại đây.</p>
               </div>
             `
               : `
@@ -2136,10 +2165,10 @@ function renderPurposeDetailHtml({ purpose, transactions, wallets, isBalanceHidd
                     const items = Array.isArray(group.items) ? group.items : [];
 
                     return `
-                      <div class="bg-white border border-slate-200/80 rounded-2xl shadow-sm overflow-hidden">
-                        <div class="px-4 py-2 bg-slate-50/80 border-b border-slate-100 flex items-center justify-between gap-2">
-                          <span class="text-xs font-semibold text-slate-600">${escapeHtml(headingText)}</span>
-                          <span class="text-xs font-bold tabular-nums ${dailyColor}">
+                      <div class="bg-white border border-slate-200/80 rounded-[6px] shadow-sm overflow-hidden">
+                        <div class="px-4 py-2.5 bg-slate-50/80 border-b border-slate-100 flex items-center justify-between gap-2">
+                          <span class="text-[13px] font-semibold text-slate-600">${escapeHtml(headingText)}</span>
+                          <span class="text-[15px] font-bold tabular-nums ${dailyColor}">
                             ${escapeHtml(
                               isBalanceHidden
                                 ? '••••••••'
@@ -2162,18 +2191,18 @@ function renderPurposeDetailHtml({ purpose, transactions, wallets, isBalanceHidd
                               const hasLineItems = lineItems.length > 0;
                               const isExpanded = hasLineItems && expandedPurposeTxIds.has(tx.id);
                               return `
-                                <div class="px-4 py-3 space-y-2">
+                                <div class="p-3.5 sm:px-4 space-y-2.5">
                                   <div class="flex items-center justify-between gap-2">
                                     <div class="flex items-center gap-3 min-w-0">
                                       <span
-                                        class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                                        class="w-10 h-10 rounded-[6px] flex items-center justify-center shrink-0"
                                         style="background-color: ${escapeHtml(scHex)}1a; color: ${escapeHtml(scHex)};"
                                       >
                                         <i data-lucide="${escapeHtml(sc.icon || 'tag')}" class="w-4 h-4"></i>
                                       </span>
                                       <div class="min-w-0">
                                         <div class="flex items-center gap-1.5 flex-wrap">
-                                          <p class="text-xs font-bold text-slate-900 truncate">${escapeHtml(sc.name)}</p>
+                                          <p class="text-base font-bold text-slate-900 truncate">${escapeHtml(sc.name)}</p>
                                           ${
                                             hasLineItems
                                               ? `
@@ -2181,27 +2210,27 @@ function renderPurposeDetailHtml({ purpose, transactions, wallets, isBalanceHidd
                                                 type="button"
                                                 data-toggle-tx-items="${escapeHtml(tx.id)}"
                                                 aria-expanded="${isExpanded ? 'true' : 'false'}"
-                                                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-bold transition"
+                                                class="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[13px] font-semibold active:scale-95 transition"
                                               >
-                                                <i data-lucide="list" class="w-2.5 h-2.5"></i>
+                                                <i data-lucide="list" class="w-3 h-3"></i>
                                                 <span>${lineItems.length} món</span>
                                                 <span data-chevron class="inline-flex transition-transform duration-150 ${isExpanded ? 'rotate-180' : ''}">
-                                                  <i data-lucide="chevron-down" class="w-2.5 h-2.5"></i>
+                                                  <i data-lucide="chevron-down" class="w-3 h-3"></i>
                                                 </span>
                                               </button>
                                             `
                                               : ''
                                           }
                                         </div>
-                                        <p class="text-[11px] text-slate-500 truncate">
+                                        <p class="text-[13px] text-slate-500 truncate">
                                           ${escapeHtml(tx.note || wallet.name)}
                                           ${tx.note ? ` · ${escapeHtml(wallet.name)}` : ''}
                                         </p>
                                       </div>
                                     </div>
 
-                                    <div class="flex items-center gap-1.5 shrink-0">
-                                      <span class="text-xs font-bold tabular-nums ${isIncome ? 'text-emerald-600' : 'text-rose-600'}">
+                                    <div class="flex items-center gap-1 shrink-0">
+                                      <span class="text-base font-bold tabular-nums ${isIncome ? 'text-emerald-600' : 'text-rose-600'} mr-0.5">
                                         ${escapeHtml(
                                           isBalanceHidden
                                             ? '•••••• ₫'
@@ -2212,17 +2241,17 @@ function renderPurposeDetailHtml({ purpose, transactions, wallets, isBalanceHidd
                                         type="button"
                                         data-purpose-edit-tx="${escapeHtml(tx.id)}"
                                         aria-label="Sửa giao dịch"
-                                        class="w-7 h-7 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 flex items-center justify-center"
+                                        class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 active:scale-95 flex items-center justify-center transition"
                                       >
-                                        <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                                        <i data-lucide="pencil" class="w-4 h-4"></i>
                                       </button>
                                       <button
                                         type="button"
                                         data-purpose-delete-tx="${escapeHtml(tx.id)}"
                                         aria-label="Xóa giao dịch"
-                                        class="w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center"
+                                        class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] text-slate-400 hover:text-rose-600 hover:bg-rose-50 active:scale-95 flex items-center justify-center transition"
                                       >
-                                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                                        <i data-lucide="trash-2" class="w-4 h-4"></i>
                                       </button>
                                     </div>
                                   </div>
@@ -2232,7 +2261,7 @@ function renderPurposeDetailHtml({ purpose, transactions, wallets, isBalanceHidd
                                       ? `
                                       <div
                                         data-tx-items-panel="${escapeHtml(tx.id)}"
-                                        class="${isExpanded ? '' : 'hidden'} ml-12 rounded-xl bg-slate-50 border border-slate-200/80 divide-y divide-slate-200/60"
+                                        class="${isExpanded ? '' : 'hidden'} ml-0 sm:ml-12 rounded-[6px] bg-slate-50 border border-slate-200/80 divide-y divide-slate-200/60"
                                       >
                                         ${lineItems
                                           .map((li) => {
@@ -2242,24 +2271,24 @@ function renderPurposeDetailHtml({ purpose, transactions, wallets, isBalanceHidd
                                             const unitDisplay = Number(li?.unitPrice) || 0;
                                             const subDisplay = Number(li?.subtotal) || Math.round(qtyDisplay * unitDisplay);
                                             return `
-                                              <div class="px-2.5 py-2 flex items-start justify-between gap-2 text-[11px]">
+                                              <div class="p-3 flex items-start justify-between gap-2 text-[13px]">
                                                 <div class="min-w-0 space-y-0.5">
                                                   <div class="flex items-center gap-1.5 flex-wrap">
                                                     <span class="w-2 h-2 rounded-full shrink-0" style="background-color: ${escapeHtml(itemSubHex)};"></span>
-                                                    <span class="font-semibold text-slate-800">${escapeHtml(li?.itemName || 'Món')}</span>
+                                                    <span class="text-[15px] font-semibold text-slate-800">${escapeHtml(li?.itemName || 'Món')}</span>
                                                     ${
                                                       li?.vendorOrNote
-                                                        ? `<span class="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] text-slate-600">${escapeHtml(li.vendorOrNote)}</span>`
+                                                        ? `<span class="px-1.5 py-0.5 rounded-[6px] bg-white border border-slate-200 text-[13px] text-slate-600">${escapeHtml(li.vendorOrNote)}</span>`
                                                         : ''
                                                     }
                                                   </div>
-                                                  <p class="text-[10px] text-slate-500 pl-3.5">
+                                                  <p class="text-[13px] text-slate-500 pl-3.5">
                                                     ${escapeHtml(itemSub?.name || 'Khác')} · SL ${escapeHtml(qtyDisplay)} × ${escapeHtml(
                                               isBalanceHidden ? '••••' : formatCurrencyVND(unitDisplay)
                                             )}
                                                   </p>
                                                 </div>
-                                                <span class="font-bold text-slate-900 tabular-nums shrink-0">
+                                                <span class="text-[15px] font-bold text-slate-900 tabular-nums shrink-0">
                                                   ${escapeHtml(isBalanceHidden ? '•••••• ₫' : formatCurrencyVND(subDisplay))}
                                                 </span>
                                               </div>
@@ -2360,11 +2389,11 @@ export function renderPlanAndSettingsView(container, state = {}, callbacks = {})
     <div class="space-y-5 pb-24">
       <section class="space-y-3">
         <div>
-          <h1 class="text-xl font-bold text-slate-900 tracking-tight">Kế hoạch &amp; Cài đặt</h1>
-          <p class="text-xs text-slate-500 mt-0.5">Kiểm soát hạn mức, mục đích riêng, tích lũy và bảo mật dữ liệu</p>
+          <h1 class="text-lg font-bold text-slate-900 tracking-tight">Kế hoạch &amp; Cài đặt</h1>
+          <p class="text-[13px] text-slate-500 mt-0.5">Kiểm soát hạn mức, mục đích riêng, tích lũy và bảo mật dữ liệu</p>
         </div>
 
-        <div class="grid grid-cols-4 gap-1 bg-slate-200/70 p-1 rounded-2xl">
+        <div class="flex sm:grid sm:grid-cols-4 gap-1.5 overflow-x-auto snap-x no-scrollbar bg-slate-200/70 p-1 rounded-[6px]">
           ${subTabs
             .map((tab) => {
               const isSelected = activeSubTab === tab.id;
@@ -2372,12 +2401,12 @@ export function renderPlanAndSettingsView(container, state = {}, callbacks = {})
                 <button
                   type="button"
                   data-plan-tab="${tab.id}"
-                  class="flex flex-col sm:flex-row items-center justify-center gap-1 py-2 px-1.5 rounded-xl text-[11px] sm:text-xs font-semibold leading-tight transition ${
+                  class="shrink-0 snap-start min-h-[44px] min-w-[44px] h-11 flex items-center justify-center gap-1.5 py-2 px-3 sm:px-2 rounded-[6px] text-[15px] font-semibold whitespace-nowrap active:scale-95 transition ${
                     isSelected ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-slate-900'
                   }"
                 >
-                  <i data-lucide="${tab.icon}" class="w-3.5 h-3.5 shrink-0"></i>
-                  <span class="truncate max-w-full">${tab.label}</span>
+                  <i data-lucide="${tab.icon}" class="w-4 h-4 shrink-0"></i>
+                  <span>${tab.label}</span>
                 </button>
               `;
             })
@@ -2649,7 +2678,7 @@ export function renderPlanAndSettingsView(container, state = {}, callbacks = {})
     const el = container.querySelector(selector);
     if (!el) return;
     el.textContent = text;
-    el.className = `rounded-xl px-3 py-2 text-xs border ${
+    el.className = `rounded-[6px] px-3 py-2 text-[13px] border ${
       isError ? 'bg-rose-50 border-rose-200 text-rose-700' : 'bg-emerald-50 border-emerald-200 text-emerald-700'
     }`;
   };

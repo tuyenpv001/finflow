@@ -254,60 +254,63 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
   modalOverlay.innerHTML = `
     <div
       data-modal-panel
-      class="w-full sm:max-w-lg max-h-[92vh] bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+      class="w-full sm:max-w-lg max-h-[90dvh] bg-white rounded-t-[6px] sm:rounded-[6px] shadow-2xl flex flex-col overflow-hidden"
     >
-      <!-- Header -->
-      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between shrink-0 bg-white">
-        <div class="flex items-center gap-2.5">
-          <span class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
-            <i data-lucide="${isEdit ? 'pencil' : 'plus-circle'}" class="w-5 h-5"></i>
-          </span>
-          <div>
-            <h3 class="text-base font-bold text-slate-900">
-              ${isEdit ? 'Chỉnh sửa giao dịch' : 'Thêm giao dịch mới'}
-            </h3>
-            <p class="text-xs text-slate-500">Ghi chép thu chi nhanh chóng</p>
+      <!-- Fixed Header -->
+      <div class="px-4 pt-2.5 pb-3.5 sm:py-4 border-b border-slate-100 shrink-0 bg-white">
+        <div class="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-2.5 sm:hidden" aria-hidden="true"></div>
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="w-9 h-9 rounded-[6px] bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+              <i data-lucide="${isEdit ? 'pencil' : 'plus-circle'}" class="w-5 h-5"></i>
+            </span>
+            <div class="min-w-0">
+              <h3 class="text-lg font-bold text-slate-900 truncate">
+                ${isEdit ? 'Chỉnh sửa giao dịch' : 'Thêm giao dịch mới'}
+              </h3>
+              <p class="text-[13px] text-slate-500 truncate">Ghi chép thu chi nhanh chóng</p>
+            </div>
           </div>
+          <button
+            type="button"
+            data-action="close-modal"
+            aria-label="Đóng"
+            class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] text-slate-400 hover:text-slate-700 hover:bg-slate-100 active:scale-95 flex items-center justify-center shrink-0 transition"
+          >
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
         </div>
-        <button
-          type="button"
-          data-action="close-modal"
-          aria-label="Đóng"
-          class="w-9 h-9 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition"
-        >
-          <i data-lucide="x" class="w-5 h-5"></i>
-        </button>
       </div>
 
-      <!-- Form Body -->
-      <form id="finflow-tx-form" class="flex-1 overflow-y-auto px-5 py-4 space-y-5" novalidate>
+      <!-- Scrollable Form Body -->
+      <form id="finflow-tx-form" class="flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-4 py-4 space-y-5" novalidate>
         <div
           id="tx-error-banner"
-          class="hidden rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-medium text-rose-700"
+          class="hidden rounded-[6px] bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-[13px] font-medium text-rose-700"
         ></div>
 
         <!-- Purpose Selector (Optional) -->
         <div class="space-y-2">
           <div class="flex items-center justify-between gap-2">
-            <span class="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              <i data-lucide="sparkles" class="w-3.5 h-3.5 text-indigo-500"></i>
+            <span class="inline-flex items-center gap-1.5 text-[15px] font-semibold text-slate-700">
+              <i data-lucide="sparkles" class="w-4 h-4 text-indigo-500"></i>
               <span>Mục đích riêng (Tùy chọn)</span>
             </span>
-            <p id="tx-error-purpose" class="hidden text-xs font-medium text-rose-600"></p>
+            <p id="tx-error-purpose" class="hidden text-[13px] font-medium text-rose-600"></p>
           </div>
-          <div id="tx-purpose-selector" class="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar"></div>
+          <div id="tx-purpose-selector" class="flex items-center gap-2 overflow-x-auto snap-x pb-1 no-scrollbar"></div>
           <div
             id="tx-purpose-hint"
-            class="hidden rounded-xl bg-indigo-50/80 border border-indigo-200/80 px-3 py-2 flex items-center justify-between gap-2 text-xs text-indigo-800"
+            class="hidden rounded-[6px] bg-indigo-50/80 border border-indigo-200/80 px-3 py-2 flex items-center justify-between gap-2 text-[13px] text-indigo-800"
           ></div>
         </div>
 
         <!-- Type Switcher -->
-        <div class="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-slate-100" id="tx-type-switcher">
+        <div class="grid grid-cols-2 gap-2 p-1 rounded-[6px] bg-slate-100" id="tx-type-switcher">
           <button
             type="button"
             data-tx-type="${escapeHtml(TRANSACTION_TYPES.EXPENSE)}"
-            class="py-2.5 rounded-xl text-sm font-semibold transition flex items-center justify-center gap-1.5"
+            class="min-h-[44px] h-11 py-2.5 rounded-[6px] text-[15px] font-semibold active:scale-95 transition flex items-center justify-center gap-1.5"
           >
             <i data-lucide="arrow-up-right" class="w-4 h-4"></i>
             <span>Chi tiêu</span>
@@ -315,7 +318,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
           <button
             type="button"
             data-tx-type="${escapeHtml(TRANSACTION_TYPES.INCOME)}"
-            class="py-2.5 rounded-xl text-sm font-semibold transition flex items-center justify-center gap-1.5"
+            class="min-h-[44px] h-11 py-2.5 rounded-[6px] text-[15px] font-semibold active:scale-95 transition flex items-center justify-center gap-1.5"
           >
             <i data-lucide="arrow-down-left" class="w-4 h-4"></i>
             <span>Thu nhập</span>
@@ -325,14 +328,14 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
         <!-- Amount Input -->
         <div class="space-y-2">
           <div class="flex items-center justify-between gap-2">
-            <label for="tx-amount-input" class="block text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <label for="tx-amount-input" class="block text-[15px] font-semibold text-slate-700">
               Số tiền
             </label>
             <span
               id="tx-amount-auto-badge"
-              class="hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-bold"
+              class="hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] bg-indigo-50 text-indigo-700 text-[13px] font-semibold"
             >
-              <i data-lucide="calculator" class="w-3 h-3"></i>
+              <i data-lucide="calculator" class="w-3.5 h-3.5"></i>
               <span>Tự động từ món</span>
             </span>
           </div>
@@ -344,20 +347,20 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
               autocomplete="off"
               placeholder="0"
               value="${initialAmount > 0 ? escapeHtml(formatCurrencyVND(initialAmount, false)) : ''}"
-              class="w-full pr-10 pl-4 py-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-2xl font-bold tabular-nums text-slate-900 placeholder:text-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition"
+              class="w-full pr-10 pl-4 py-3.5 rounded-[6px] bg-slate-50 border border-slate-200 text-2xl font-bold tabular-nums text-slate-900 placeholder:text-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition"
             />
             <span class="absolute right-4 top-1/2 -translate-y-1/2 text-lg font-bold text-slate-400 pointer-events-none">₫</span>
           </div>
-          <p id="tx-error-amount" class="hidden text-xs font-medium text-rose-600"></p>
+          <p id="tx-error-amount" class="hidden text-[13px] font-medium text-rose-600"></p>
 
           <!-- Quick Presets -->
-          <div class="flex flex-wrap gap-1.5 pt-0.5" id="tx-amount-presets">
+          <div class="flex items-center gap-2 overflow-x-auto snap-x no-scrollbar pt-0.5" id="tx-amount-presets">
             ${AMOUNT_PRESETS.map(
               (preset) => `
                 <button
                   type="button"
                   data-preset-amount="${preset.value}"
-                  class="px-3 py-1 rounded-full bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 text-xs font-semibold text-slate-600 transition"
+                  class="shrink-0 snap-start min-h-[44px] h-11 px-3.5 py-2 rounded-[6px] bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 active:scale-95 text-[15px] font-semibold text-slate-700 transition"
                 >
                   ${escapeHtml(preset.label)}
                 </button>
@@ -367,35 +370,35 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
         </div>
 
         <!-- Itemized Line Items Section (Purpose Mode Only) -->
-        <div id="tx-itemized-section" class="hidden space-y-2.5">
+        <div id="tx-itemized-section" class="hidden space-y-3">
           <div class="flex items-center justify-between gap-2">
             <button
               type="button"
               id="tx-itemized-toggle-btn"
-              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 transition"
+              class="min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 active:scale-95 text-[15px] font-semibold text-indigo-700 transition"
             >
-              <i data-lucide="list-plus" class="w-3.5 h-3.5"></i>
+              <i data-lucide="list-plus" class="w-4 h-4"></i>
               <span>+ Tách chi tiết từng món / Combo</span>
             </button>
-            <span id="tx-line-items-count-badge" class="hidden text-[11px] font-semibold text-slate-500"></span>
+            <span id="tx-line-items-count-badge" class="hidden text-[13px] font-semibold text-slate-500 shrink-0"></span>
           </div>
 
           <div
             id="tx-line-items-wrapper"
-            class="hidden rounded-2xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5"
+            class="hidden rounded-[6px] border border-slate-200 bg-slate-50/70 p-3 space-y-3"
           >
-            <p id="tx-error-line-items" class="hidden text-xs font-medium text-rose-600"></p>
-            <div id="tx-line-items-list" class="space-y-2.5"></div>
+            <p id="tx-error-line-items" class="hidden text-[13px] font-medium text-rose-600"></p>
+            <div id="tx-line-items-list" class="space-y-3"></div>
             <div class="flex items-center justify-between gap-2 pt-1">
               <button
                 type="button"
                 id="tx-add-line-item-btn"
-                class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-50 text-xs font-semibold transition"
+                class="min-h-[44px] min-w-[44px] h-11 inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-50 active:scale-95 text-[15px] font-semibold transition"
               >
-                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                <i data-lucide="plus" class="w-4 h-4"></i>
                 <span>Thêm món</span>
               </button>
-              <span id="tx-line-items-summary" class="text-xs font-bold text-slate-800 tabular-nums"></span>
+              <span id="tx-line-items-summary" class="text-[15px] font-bold text-slate-800 tabular-nums truncate"></span>
             </div>
           </div>
         </div>
@@ -404,38 +407,38 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
         <div class="space-y-2">
           <div class="flex items-center justify-between gap-2">
             <div id="tx-category-heading" class="flex items-center gap-2">
-              <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Danh mục</span>
+              <span class="text-[15px] font-semibold text-slate-700">Danh mục</span>
             </div>
-            <p id="tx-error-category" class="hidden text-xs font-medium text-rose-600"></p>
+            <p id="tx-error-category" class="hidden text-[13px] font-medium text-rose-600"></p>
           </div>
-          <div id="tx-category-grid" class="grid grid-cols-3 sm:grid-cols-4 gap-2"></div>
+          <div id="tx-category-grid" class="grid grid-cols-3 sm:grid-cols-4 gap-3"></div>
         </div>
 
         <!-- Wallet Selector -->
         <div class="space-y-2">
           <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Ví thanh toán</span>
-            <p id="tx-error-wallet" class="hidden text-xs font-medium text-rose-600"></p>
+            <span class="text-[15px] font-semibold text-slate-700">Ví thanh toán</span>
+            <p id="tx-error-wallet" class="hidden text-[13px] font-medium text-rose-600"></p>
           </div>
-          <div id="tx-wallet-list" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
+          <div id="tx-wallet-list" class="grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
         </div>
 
         <!-- Date Input -->
         <div class="space-y-2">
           <div class="flex items-center justify-between">
-            <label for="tx-date-input" class="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <label for="tx-date-input" class="text-[15px] font-semibold text-slate-700">
               Ngày giao dịch
             </label>
             <div class="flex items-center gap-1.5">
               <button
                 type="button"
                 data-date-offset="0"
-                class="px-2.5 py-0.5 rounded-full bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 text-xs font-medium text-slate-600 transition"
+                class="min-h-[44px] h-11 px-3 py-1.5 rounded-[6px] bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 active:scale-95 text-[13px] font-semibold text-slate-600 transition"
               >Hôm nay</button>
               <button
                 type="button"
                 data-date-offset="-1"
-                class="px-2.5 py-0.5 rounded-full bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 text-xs font-medium text-slate-600 transition"
+                class="min-h-[44px] h-11 px-3 py-1.5 rounded-[6px] bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 active:scale-95 text-[13px] font-semibold text-slate-600 transition"
               >Hôm qua</button>
             </div>
           </div>
@@ -443,14 +446,14 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
             id="tx-date-input"
             type="date"
             value="${escapeHtml(initialDate)}"
-            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-medium text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition"
+            class="w-full min-h-[44px] h-11 px-3.5 py-2.5 rounded-[6px] bg-slate-50 border border-slate-200 text-base font-medium text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition"
           />
-          <p id="tx-error-date" class="hidden text-xs font-medium text-rose-600"></p>
+          <p id="tx-error-date" class="hidden text-[13px] font-medium text-rose-600"></p>
         </div>
 
         <!-- Note Input -->
         <div class="space-y-2">
-          <label for="tx-note-input" class="block text-xs font-semibold uppercase tracking-wider text-slate-500">
+          <label for="tx-note-input" class="block text-[15px] font-semibold text-slate-700">
             Ghi chú (không bắt buộc)
           </label>
           <input
@@ -459,18 +462,18 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
             maxlength="200"
             value="${escapeHtml(initialNote)}"
             placeholder="Ví dụ: Ăn trưa cùng đồng nghiệp..."
-            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition"
+            class="w-full min-h-[44px] h-11 px-3.5 py-2.5 rounded-[6px] bg-slate-50 border border-slate-200 text-base text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition"
           />
-          <p id="tx-error-note" class="hidden text-xs font-medium text-rose-600"></p>
+          <p id="tx-error-note" class="hidden text-[13px] font-medium text-rose-600"></p>
         </div>
       </form>
 
-      <!-- Footer -->
-      <div class="px-5 py-3.5 border-t border-slate-100 bg-white flex items-center justify-end gap-2.5 shrink-0">
+      <!-- Pinned Sticky Footer -->
+      <div class="sticky bottom-0 z-10 shrink-0 px-4 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-slate-100 bg-white flex items-center justify-end gap-3">
         <button
           type="button"
           data-action="close-modal"
-          class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold transition"
+          class="min-h-[44px] min-w-[44px] h-11 px-4 py-2.5 rounded-[6px] bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 text-base font-semibold transition"
         >
           Hủy
         </button>
@@ -478,7 +481,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
           type="submit"
           form="finflow-tx-form"
           id="tx-submit-btn"
-          class="flex-1 sm:flex-none sm:min-w-[160px] px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-sm active:scale-95 transition"
+          class="min-h-[44px] h-11 flex-1 sm:flex-none sm:min-w-[160px] px-5 py-2.5 rounded-[6px] bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-base font-semibold shadow-sm active:scale-95 transition"
         >
           ${isEdit ? 'Lưu thay đổi' : 'Lưu giao dịch'}
         </button>
@@ -570,11 +573,11 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
       if (isSelected) {
         btn.className =
           btnType === TRANSACTION_TYPES.EXPENSE
-            ? 'py-2.5 rounded-xl text-sm font-semibold transition flex items-center justify-center gap-1.5 bg-white text-rose-600 shadow-sm'
-            : 'py-2.5 rounded-xl text-sm font-semibold transition flex items-center justify-center gap-1.5 bg-white text-emerald-600 shadow-sm';
+            ? 'min-h-[44px] h-11 py-2.5 rounded-[6px] text-[15px] font-semibold active:scale-95 transition flex items-center justify-center gap-1.5 bg-white text-rose-600 shadow-sm'
+            : 'min-h-[44px] h-11 py-2.5 rounded-[6px] text-[15px] font-semibold active:scale-95 transition flex items-center justify-center gap-1.5 bg-white text-emerald-600 shadow-sm';
       } else {
         btn.className =
-          'py-2.5 rounded-xl text-sm font-semibold transition flex items-center justify-center gap-1.5 text-slate-500 hover:text-slate-700';
+          'min-h-[44px] h-11 py-2.5 rounded-[6px] text-[15px] font-semibold active:scale-95 transition flex items-center justify-center gap-1.5 text-slate-500 hover:text-slate-700';
       }
     });
   }
@@ -587,13 +590,13 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
       <button
         type="button"
         data-purpose-id=""
-        class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold transition ${
+        class="shrink-0 snap-start min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[6px] border text-[15px] font-semibold active:scale-95 transition ${
           isGeneral
             ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
             : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
         }"
       >
-        <i data-lucide="layers" class="w-3.5 h-3.5"></i>
+        <i data-lucide="layers" class="w-4 h-4"></i>
         <span>Thu chi chung</span>
       </button>
     `;
@@ -606,17 +609,17 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
           <button
             type="button"
             data-purpose-id="${escapeHtml(purpose.id)}"
-            class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold transition ${
+            class="shrink-0 snap-start min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[6px] border text-[15px] font-semibold active:scale-95 transition ${
               selected
                 ? 'border-indigo-500 bg-indigo-50 text-indigo-700 ring-2 ring-indigo-500/20 shadow-sm'
                 : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
             }"
           >
             <span
-              class="w-4 h-4 rounded-full flex items-center justify-center ${escapeHtml(style.badgeClass)}"
+              class="w-5 h-5 rounded-[6px] flex items-center justify-center ${escapeHtml(style.badgeClass)}"
               style="${escapeHtml(style.badgeStyle)}"
             >
-              <i data-lucide="${escapeHtml(purpose.icon || 'sparkles')}" class="w-2.5 h-2.5"></i>
+              <i data-lucide="${escapeHtml(purpose.icon || 'sparkles')}" class="w-3 h-3"></i>
             </span>
             <span class="max-w-[160px] truncate">${escapeHtml(purpose.name)}</span>
           </button>
@@ -665,10 +668,10 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
 
       if (categoryHeading) {
         categoryHeading.innerHTML = `
-          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">
+          <span class="text-[15px] font-semibold text-slate-700">
             Danh mục con · ${escapeHtml(activePurpose.name)}
           </span>
-          <span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-bold">
+          <span class="px-2 py-0.5 rounded-[6px] bg-indigo-50 text-indigo-700 text-[13px] font-semibold">
             Mục đích riêng
           </span>
         `;
@@ -676,7 +679,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
 
       if (subCategories.length === 0) {
         categoryGrid.innerHTML = `
-          <div class="col-span-full rounded-2xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
+          <div class="col-span-full rounded-[6px] border border-dashed border-slate-200 p-4 text-center text-[15px] text-slate-500">
             Mục đích này chưa có danh mục con.
           </div>
         `;
@@ -689,16 +692,16 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
               <button
                 type="button"
                 data-subcategory-id="${escapeHtml(sc.id)}"
-                class="p-2.5 rounded-2xl border text-center flex flex-col items-center gap-1.5 transition ${
+                class="min-h-[44px] p-2.5 rounded-[6px] border text-center flex flex-col items-center gap-1.5 active:scale-95 transition ${
                   selected
                     ? 'border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-500/20'
                     : 'border-slate-200/80 bg-white hover:border-slate-300'
                 }"
               >
-                <span class="w-9 h-9 rounded-xl flex items-center justify-center ${escapeHtml(style.badgeClass)}" style="${escapeHtml(style.badgeStyle)}">
+                <span class="w-9 h-9 rounded-[6px] flex items-center justify-center ${escapeHtml(style.badgeClass)}" style="${escapeHtml(style.badgeStyle)}">
                   <i data-lucide="${escapeHtml(sc.icon || 'tag')}" class="w-4 h-4"></i>
                 </span>
-                <span class="text-xs font-medium text-slate-700 line-clamp-1">${escapeHtml(sc.name)}</span>
+                <span class="text-[13px] font-medium text-slate-700 line-clamp-1">${escapeHtml(sc.name)}</span>
               </button>
             `;
           })
@@ -711,7 +714,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
 
     if (categoryHeading) {
       categoryHeading.innerHTML = `
-        <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Danh mục</span>
+        <span class="text-[15px] font-semibold text-slate-700">Danh mục</span>
       `;
     }
 
@@ -730,16 +733,16 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
           <button
             type="button"
             data-category-id="${escapeHtml(cat.id)}"
-            class="p-2.5 rounded-2xl border text-center flex flex-col items-center gap-1.5 transition ${
+            class="min-h-[44px] p-2.5 rounded-[6px] border text-center flex flex-col items-center gap-1.5 active:scale-95 transition ${
               selected
                 ? 'border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-500/20'
                 : 'border-slate-200/80 bg-white hover:border-slate-300'
             }"
           >
-            <span class="w-9 h-9 rounded-xl flex items-center justify-center ${escapeHtml(style.badgeClass)}" style="${escapeHtml(style.badgeStyle)}">
+            <span class="w-9 h-9 rounded-[6px] flex items-center justify-center ${escapeHtml(style.badgeClass)}" style="${escapeHtml(style.badgeStyle)}">
               <i data-lucide="${escapeHtml(cat.icon || 'tag')}" class="w-4 h-4"></i>
             </span>
-            <span class="text-xs font-medium text-slate-700 line-clamp-1">${escapeHtml(cat.name)}</span>
+            <span class="text-[13px] font-medium text-slate-700 line-clamp-1">${escapeHtml(cat.name)}</span>
           </button>
         `;
       })
@@ -758,16 +761,16 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
           <button
             type="button"
             data-wallet-id="${escapeHtml(wallet.id)}"
-            class="px-3 py-2.5 rounded-xl border flex items-center gap-2 text-left transition ${
+            class="min-h-[44px] h-11 px-3 py-2 rounded-[6px] border flex items-center gap-2 text-left active:scale-95 transition ${
               selected
                 ? 'border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-500/20'
                 : 'border-slate-200/80 bg-white hover:border-slate-300'
             }"
           >
-            <span class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${escapeHtml(style.badgeClass)}" style="${escapeHtml(style.badgeStyle)}">
+            <span class="w-7 h-7 rounded-[6px] flex items-center justify-center shrink-0 ${escapeHtml(style.badgeClass)}" style="${escapeHtml(style.badgeStyle)}">
               <i data-lucide="${escapeHtml(wallet.icon || 'wallet')}" class="w-3.5 h-3.5"></i>
             </span>
-            <span class="text-xs font-semibold text-slate-700 truncate">${escapeHtml(wallet.name)}</span>
+            <span class="text-[15px] font-semibold text-slate-700 truncate">${escapeHtml(wallet.name)}</span>
           </button>
         `;
       })
@@ -792,10 +795,10 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
         const autoTotal = calculateLineItemsTotal(formState.lineItems);
         amountInput.value = autoTotal > 0 ? formatCurrencyVND(autoTotal, false) : '';
         amountInput.className =
-          'w-full pr-10 pl-4 py-3.5 rounded-2xl bg-slate-100 border border-slate-200 text-2xl font-bold tabular-nums text-slate-600 cursor-not-allowed placeholder:text-slate-300 focus:outline-none transition';
+          'w-full pr-10 pl-4 py-3.5 rounded-[6px] bg-slate-100 border border-slate-200 text-2xl font-bold tabular-nums text-slate-600 cursor-not-allowed placeholder:text-slate-300 focus:outline-none transition';
       } else {
         amountInput.className =
-          'w-full pr-10 pl-4 py-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-2xl font-bold tabular-nums text-slate-900 placeholder:text-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition';
+          'w-full pr-10 pl-4 py-3.5 rounded-[6px] bg-slate-50 border border-slate-200 text-2xl font-bold tabular-nums text-slate-900 placeholder:text-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition';
       }
     }
 
@@ -829,16 +832,16 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
     if (itemizedToggleBtn) {
       if (formState.isItemized) {
         itemizedToggleBtn.className =
-          'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 text-xs font-semibold text-slate-600 transition';
+          'min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 active:scale-95 text-[15px] font-semibold text-slate-600 transition';
         itemizedToggleBtn.innerHTML = `
-          <i data-lucide="x" class="w-3.5 h-3.5"></i>
+          <i data-lucide="x" class="w-4 h-4"></i>
           <span>Tắt tách món (nhập nhanh tổng tiền)</span>
         `;
       } else {
         itemizedToggleBtn.className =
-          'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 transition';
+          'min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 active:scale-95 text-[15px] font-semibold text-indigo-700 transition';
         itemizedToggleBtn.innerHTML = `
-          <i data-lucide="list-plus" class="w-3.5 h-3.5"></i>
+          <i data-lucide="list-plus" class="w-4 h-4"></i>
           <span>+ Tách chi tiết từng món / Combo</span>
         `;
       }
@@ -883,91 +886,91 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
         item.subtotal = subTotal;
 
         return `
-          <div data-line-item-index="${idx}" class="rounded-xl bg-white border border-slate-200/90 p-2.5 space-y-2 shadow-2xs">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5 min-w-0 flex-1">
-                <span class="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-bold shrink-0">#${idx + 1}</span>
-                <select
-                  data-item-field="subCategoryId"
-                  aria-label="Danh mục con món ${idx + 1}"
-                  class="min-w-0 flex-1 max-w-[200px] rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 truncate"
-                >
-                  ${subCategories
-                    .map(
-                      (sc) => `
-                        <option value="${escapeHtml(sc.id)}" ${sc.id === subId ? 'selected' : ''}>
-                          ${escapeHtml(sc.name)}
-                        </option>
-                      `
-                    )
-                    .join('')}
-                </select>
-              </div>
-              <button
-                type="button"
-                data-remove-line-item="${idx}"
-                aria-label="Xóa món ${idx + 1}"
-                class="w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center shrink-0 transition"
-              >
-                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-              </button>
-            </div>
-
-            <!-- Mobile Row 1: Item Name & Vendor -->
-            <div class="grid grid-cols-12 gap-2">
-              <div class="col-span-7 min-w-0">
-                <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">Tên món *</label>
+          <div data-line-item-index="${idx}" class="rounded-[6px] bg-white border border-slate-200/90 p-3 space-y-2.5 shadow-2xs overflow-hidden">
+            <!-- Row 1: Item Name + Remove Button -->
+            <div class="flex items-end gap-2 min-w-0">
+              <div class="flex-1 min-w-0">
+                <label class="block text-[13px] font-semibold text-slate-600 mb-1">
+                  #${idx + 1} · Tên món *
+                </label>
                 <input
                   type="text"
                   data-item-field="itemName"
                   maxlength="100"
                   placeholder="VD: Ức gà / Khóa học A"
                   value="${escapeHtml(item.itemName || '')}"
-                  class="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                  class="w-full min-w-0 min-h-[44px] h-11 rounded-[6px] border border-slate-200 px-3 py-2 text-base text-slate-900 placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                 />
               </div>
-              <div class="col-span-5 min-w-0">
-                <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">Nơi mua / Nguồn</label>
+              <button
+                type="button"
+                data-remove-line-item="${idx}"
+                aria-label="Xóa món ${idx + 1}"
+                class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] text-slate-400 hover:text-rose-600 hover:bg-rose-50 active:scale-95 flex items-center justify-center shrink-0 transition"
+              >
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </div>
+
+            <!-- Row 2: Vendor + Qty + Unit Price (No horizontal overflow on 375px) -->
+            <div class="grid grid-cols-12 gap-2 min-w-0">
+              <div class="col-span-4 min-w-0">
+                <label class="block text-[13px] font-semibold text-slate-600 mb-1 truncate">Nơi mua</label>
                 <input
                   type="text"
                   data-item-field="vendorOrNote"
                   maxlength="100"
-                  placeholder="VD: Chỗ B / Udemy"
+                  placeholder="Chỗ B..."
                   value="${escapeHtml(item.vendorOrNote || '')}"
-                  class="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                  class="w-full min-w-0 min-h-[44px] h-11 rounded-[6px] border border-slate-200 px-2.5 py-2 text-base text-slate-900 placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                 />
               </div>
-            </div>
-
-            <!-- Mobile Row 2: Qty, Unit Price, Computed Subtotal -->
-            <div class="grid grid-cols-12 gap-2 items-end">
               <div class="col-span-3 min-w-0">
-                <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">SL</label>
+                <label class="block text-[13px] font-semibold text-slate-600 mb-1 truncate">SL</label>
                 <input
                   type="text"
                   inputmode="decimal"
                   data-item-field="quantity"
                   placeholder="1"
                   value="${escapeHtml(qtyVal)}"
-                  class="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-semibold tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                  class="w-full min-w-0 min-h-[44px] h-11 rounded-[6px] border border-slate-200 px-2 py-2 text-base font-semibold tabular-nums text-center text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                 />
               </div>
               <div class="col-span-5 min-w-0">
-                <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">Đơn giá (₫)</label>
+                <label class="block text-[13px] font-semibold text-slate-600 mb-1 truncate">Đơn giá (₫)</label>
                 <input
                   type="text"
                   inputmode="numeric"
                   data-item-field="unitPrice"
                   placeholder="0"
                   value="${escapeHtml(unitPriceVal)}"
-                  class="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                  class="w-full min-w-0 min-h-[44px] h-11 rounded-[6px] border border-slate-200 px-2.5 py-2 text-base font-semibold tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                 />
               </div>
-              <div class="col-span-4 min-w-0 text-right pb-1">
-                <span class="block text-[10px] font-medium text-slate-400">Thành tiền</span>
+            </div>
+
+            <!-- Compact Sub-category & Subtotal Footer -->
+            <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 min-w-0">
+              <select
+                data-item-field="subCategoryId"
+                aria-label="Danh mục con món ${idx + 1}"
+                class="min-w-0 flex-1 min-h-[44px] h-11 rounded-[6px] border border-slate-200 bg-slate-50 px-2.5 py-2 text-[15px] font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 truncate"
+              >
+                ${subCategories
+                  .map(
+                    (sc) => `
+                      <option value="${escapeHtml(sc.id)}" ${sc.id === subId ? 'selected' : ''}>
+                        ${escapeHtml(sc.name)}
+                      </option>
+                    `
+                  )
+                  .join('')}
+              </select>
+              <div class="shrink-0 text-right">
+                <span class="text-[13px] font-medium text-slate-500 mr-1">Tạm tính:</span>
                 <span
                   data-item-subtotal="${idx}"
-                  class="block text-xs font-bold text-indigo-700 tabular-nums truncate"
+                  class="text-base font-bold text-indigo-700 tabular-nums"
                 >
                   ${escapeHtml(formatCurrencyVND(subTotal))}
                 </span>
