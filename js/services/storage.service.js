@@ -8,6 +8,7 @@ import { supabase, isSupabaseConfigured } from '../config/supabase.config.js';
 import { DEFAULT_WALLETS, DEFAULT_CATEGORIES } from '../rules/finance.rules.js';
 import { DEFAULT_PURPOSES, PURPOSE_STATUSES } from '../rules/purpose.rules.js';
 import { PSYCHOLOGY_DEFAULTS, COOLING_STATUSES } from '../rules/psychology.rules.js';
+import { REVIEW_DOMAINS, REVIEW_VERDICTS } from '../rules/review.rules.js';
 
 export const TABLES = Object.freeze({
     USER_PROFILES: 'user_profiles',
@@ -20,6 +21,7 @@ export const TABLES = Object.freeze({
     TRANSACTIONS: 'transactions',
     TRANSACTION_ITEMS: 'transaction_items',
     COOLING_VAULT: 'cooling_vault',
+    PERSONAL_REVIEWS: 'personal_reviews',
 });
 
 export const STORAGE_KEYS = Object.freeze({
@@ -526,6 +528,50 @@ export function mapCoolingVaultItemToDb(item = {}, userId = null) {
     return payload;
 }
 
+/** 11. personal_reviews */
+export function mapPersonalReviewFromDb(row) {
+    if (!row || typeof row !== 'object') return null;
+    const validDomains = Object.values(REVIEW_DOMAINS);
+    const validVerdicts = Object.values(REVIEW_VERDICTS);
+    const domain = validDomains.includes(row.domain) ? row.domain : REVIEW_DOMAINS.FOOD;
+    const verdict = validVerdicts.includes(row.verdict) ? row.verdict : REVIEW_VERDICTS.REPEAT;
+    return {
+        id: row.id,
+        userId: row.user_id,
+        itemName: row.item_name ?? '',
+        domain,
+        verdict,
+        price: Math.max(0, toFiniteNumber(row.price, 0)),
+        vendorOrLocation: row.vendor_or_location ?? '',
+        prosConsNote: row.pros_cons_note ?? '',
+        usesCount: Math.max(1, Math.trunc(toFiniteNumber(row.uses_count, 1))),
+        createdAt: row.created_at ?? null,
+        updatedAt: row.updated_at ?? null,
+    };
+}
+
+export function mapPersonalReviewToDb(review = {}, userId = null) {
+    const validDomains = Object.values(REVIEW_DOMAINS);
+    const validVerdicts = Object.values(REVIEW_VERDICTS);
+    const domain = validDomains.includes(review.domain) ? review.domain : REVIEW_DOMAINS.FOOD;
+    const verdict = validVerdicts.includes(review.verdict) ? review.verdict : REVIEW_VERDICTS.REPEAT;
+    const payload = {
+        item_name: cleanText(review.itemName ?? review.item_name ?? review.name, 160) || 'Mục đánh giá',
+        domain,
+        verdict,
+        price: Math.max(0, toFiniteNumber(review.price, 0)),
+        vendor_or_location: cleanText(
+            review.vendorOrLocation ?? review.vendor_or_location ?? review.vendor,
+            200
+        ),
+        pros_cons_note: cleanText(review.prosConsNote ?? review.pros_cons_note ?? review.note, 1000),
+        uses_count: Math.max(1, Math.trunc(toFiniteNumber(review.usesCount ?? review.uses_count ?? review.uses, 1))),
+    };
+    if (userId || review.userId) payload.user_id = userId || review.userId;
+    if (isUuid(review.id)) payload.id = review.id.trim();
+    return payload;
+}
+
 // ============================================================================
 // Supabase Auth Session & Profile Helpers
 // ============================================================================
@@ -647,6 +693,7 @@ export async function loadAllUserData(userId = null) {
         transactionsRes,
         itemsRes,
         coolingVaultRes,
+        personalReviewsRes,
     ] = await Promise.all([
         client.from(TABLES.USER_PROFILES).select('*').eq('id', uid).maybeSingle(),
         client
@@ -699,6 +746,11 @@ export async function loadAllUserData(userId = null) {
             .select('*')
             .eq('user_id', uid)
             .order('created_at', { ascending: false }),
+        client
+            .from(TABLES.PERSONAL_REVIEWS)
+            .select('*')
+            .eq('user_id', uid)
+            .order('created_at', { ascending: false }),
     ]);
 
     const rawProfile = assertSupabaseResult(profileRes, 'Lỗi tải user_profiles');
@@ -722,6 +774,17 @@ export async function loadAllUserData(userId = null) {
         rawCoolingVault = coolingVaultRes?.data || [];
     }
 
+    let rawPersonalReviews = [];
+    if (personalReviewsRes?.error) {
+        if (isMissingTableError(personalReviewsRes.error, TABLES.PERSONAL_REVIEWS)) {
+            console.warn('[LifeOS] Bảng personal_reviews chưa được tạo trên Supabase. Sử dụng danh sách rỗng.');
+        } else {
+            assertSupabaseResult(personalReviewsRes, 'Lỗi tải personal_reviews');
+        }
+    } else {
+        rawPersonalReviews = personalReviewsRes?.data || [];
+    }
+
     const profile = rawProfile ? mapUserProfileFromDb(rawProfile) : null;
     const wallets = rawWallets.map(mapWalletFromDb);
     const categories = rawCategories.map(mapCategoryFromDb);
@@ -730,6 +793,7 @@ export async function loadAllUserData(userId = null) {
     const purposeSubCategories = rawSubCategories.map(mapPurposeSubCategoryFromDb);
     const transactionItems = rawItems.map(mapTransactionItemFromDb);
     const coolingVault = rawCoolingVault.map(mapCoolingVaultItemFromDb);
+    const personalReviews = rawPersonalReviews.map(mapPersonalReviewFromDb);
 
     const subCatsByPurpose = new Map();
     for (const sc of purposeSubCategories) {
@@ -776,6 +840,7 @@ export async function loadAllUserData(userId = null) {
         transactions,
         transactionItems,
         coolingVault,
+        personalReviews,
     };
 }
 
@@ -1664,6 +1729,146 @@ export async function deleteCoolingVaultItem(itemId, userId = null) {
         .eq('id', itemId)
         .eq('user_id', uid);
     assertSupabaseResult(res, 'Không thể xóa mục khỏi kho đóng băng');
+    return true;
+}
+
+// ============================================================================
+// CRUD: Personal Reviews (Sổ Tay Đánh Giá)
+// ============================================================================
+
+export async function getPersonalReviews(userId = null) {
+    const client = requireSupabase();
+    const uid = await resolveUserId(userId);
+    const res = await client
+        .from(TABLES.PERSONAL_REVIEWS)
+        .select('*')
+        .eq('user_id', uid)
+        .order('created_at', { ascending: false });
+    return (assertSupabaseResult(res, 'Lỗi tải danh sách đánh giá') || []).map(
+        mapPersonalReviewFromDb
+    );
+}
+
+export async function createPersonalReview(review = {}, userId = null) {
+    const client = requireSupabase();
+    const uid = await resolveUserId(userId);
+
+    const itemName = cleanText(review?.itemName ?? review?.item_name ?? review?.name, 160);
+    if (!itemName) {
+        throw new Error('Vui lòng nhập tên món ăn, sản phẩm hoặc địa điểm.');
+    }
+
+    const payload = mapPersonalReviewToDb({ ...review, itemName }, uid);
+    delete payload.id;
+
+    const res = await client
+        .from(TABLES.PERSONAL_REVIEWS)
+        .insert(payload)
+        .select('*')
+        .single();
+    return mapPersonalReviewFromDb(assertSupabaseResult(res, 'Không thể lưu đánh giá mới'));
+}
+
+export async function updatePersonalReview(reviewId, updates = {}, userId = null) {
+    const client = requireSupabase();
+    const uid = await resolveUserId(userId);
+    const payload = {};
+
+    const rawName = updates?.itemName ?? updates?.item_name ?? updates?.name;
+    if (rawName !== undefined) {
+        const cleaned = cleanText(rawName, 160);
+        if (!cleaned) {
+            throw new Error('Tên mục đánh giá không được để trống.');
+        }
+        payload.item_name = cleaned;
+    }
+
+    if (updates?.domain !== undefined) {
+        if (!Object.values(REVIEW_DOMAINS).includes(updates.domain)) {
+            throw new Error('Phân loại đánh giá không hợp lệ.');
+        }
+        payload.domain = updates.domain;
+    }
+
+    if (updates?.verdict !== undefined) {
+        if (!Object.values(REVIEW_VERDICTS).includes(updates.verdict)) {
+            throw new Error('Quyết định đánh giá không hợp lệ.');
+        }
+        payload.verdict = updates.verdict;
+    }
+
+    if (updates?.price !== undefined) {
+        payload.price = Math.max(0, toFiniteNumber(updates.price, 0));
+    }
+
+    const rawVendor = updates?.vendorOrLocation ?? updates?.vendor_or_location ?? updates?.vendor;
+    if (rawVendor !== undefined) {
+        payload.vendor_or_location = cleanText(rawVendor, 200);
+    }
+
+    const rawNote = updates?.prosConsNote ?? updates?.pros_cons_note ?? updates?.note;
+    if (rawNote !== undefined) {
+        payload.pros_cons_note = cleanText(rawNote, 1000);
+    }
+
+    const rawUses = updates?.usesCount ?? updates?.uses_count ?? updates?.uses;
+    if (rawUses !== undefined) {
+        payload.uses_count = Math.max(1, Math.trunc(toFiniteNumber(rawUses, 1)));
+    }
+
+    if (Object.keys(payload).length === 0) {
+        throw new Error('Không có thông tin thay đổi để cập nhật.');
+    }
+
+    const res = await client
+        .from(TABLES.PERSONAL_REVIEWS)
+        .update(payload)
+        .eq('id', reviewId)
+        .eq('user_id', uid)
+        .select('*')
+        .single();
+    return mapPersonalReviewFromDb(assertSupabaseResult(res, 'Không thể cập nhật đánh giá'));
+}
+
+export async function incrementPersonalReviewUses(reviewId, nextUsesCount = null, userId = null) {
+    const client = requireSupabase();
+    const uid = await resolveUserId(userId);
+
+    let targetUses;
+    const explicitUses = Number(nextUsesCount);
+    if (Number.isFinite(explicitUses) && explicitUses >= 1) {
+        targetUses = Math.trunc(explicitUses);
+    } else {
+        const currentRes = await client
+            .from(TABLES.PERSONAL_REVIEWS)
+            .select('uses_count')
+            .eq('id', reviewId)
+            .eq('user_id', uid)
+            .single();
+        const currentRow = assertSupabaseResult(currentRes, 'Không tìm thấy mục đánh giá');
+        const currentUses = Math.max(1, Math.trunc(toFiniteNumber(currentRow?.uses_count, 1)));
+        targetUses = currentUses + 1;
+    }
+
+    const res = await client
+        .from(TABLES.PERSONAL_REVIEWS)
+        .update({ uses_count: targetUses })
+        .eq('id', reviewId)
+        .eq('user_id', uid)
+        .select('*')
+        .single();
+    return mapPersonalReviewFromDb(assertSupabaseResult(res, 'Không thể tăng số lần sử dụng'));
+}
+
+export async function deletePersonalReview(reviewId, userId = null) {
+    const client = requireSupabase();
+    const uid = await resolveUserId(userId);
+    const res = await client
+        .from(TABLES.PERSONAL_REVIEWS)
+        .delete()
+        .eq('id', reviewId)
+        .eq('user_id', uid);
+    assertSupabaseResult(res, 'Không thể xóa mục đánh giá');
     return true;
 }
 

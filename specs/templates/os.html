@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Life OS — Multi-App Shell & Switcher Workflow</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      overflow-x: hidden;
+    }
+    .font-display { font-family: 'Space Grotesk', sans-serif; }
+    .font-mono-num { font-family: 'JetBrains Mono', monospace; }
+
+    @keyframes app-mount {
+      0% { opacity: 0; transform: scale(0.985); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+    .animate-app-mount { animation: app-mount 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+
+    @keyframes sheet-up {
+      0% { opacity: 0; transform: translateY(18px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+    .animate-sheet { animation: sheet-up 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 antialiased">
+
+  <!-- ===================================================================== -->
+  <!-- TẦNG 2: APP VIEWPORT CONTAINER (Mỗi App render 100% UI riêng tại đây) -->
+  <!-- ===================================================================== -->
+  <div id="os-app-root" class="min-h-[100dvh] w-full"></div>
+
+  <!-- ===================================================================== -->
+  <!-- TẦNG 1: OS APP SWITCHER OVERLAY (Mở khi bấm nút ⊞ góc trên trái)      -->
+  <!-- ===================================================================== -->
+  <div id="os-switcher-overlay" onclick="closeSwitcher(event)" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4">
+    <div onclick="event.stopPropagation()" class="animate-sheet w-full max-w-md bg-slate-900 text-white border border-slate-800 rounded-t-[6px] md:rounded-[6px] p-4 space-y-4 shadow-2xl">
+      <!-- Header của OS Switcher -->
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <div class="w-7 h-7 rounded-[6px] bg-white text-slate-950 flex items-center justify-center shrink-0">
+            <i data-lucide="layers" class="w-4 h-4"></i>
+          </div>
+          <div class="min-w-0">
+            <h2 class="text-[15px] font-extrabold tracking-tight truncate">Life OS • Chuyển ứng dụng</h2>
+            <p class="text-[12px] text-slate-400 truncate">Mỗi ứng dụng chạy giao diện độc lập</p>
+          </div>
+        </div>
+        <button onclick="closeSwitcher()" class="w-9 h-9 rounded-[6px] bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center shrink-0">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Lưới 4 Ứng Dụng Độc Lập (Live Status Cards) -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <!-- App 1: FinFlow -->
+        <button onclick="switchApp('finflow')" id="card-app-finflow" class="p-3.5 rounded-[6px] bg-slate-800/90 border border-slate-700 hover:border-emerald-400 text-left space-y-2.5 transition-all active:scale-95">
+          <div class="flex items-center justify-between gap-2">
+            <div class="w-9 h-9 rounded-[6px] bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+              <i data-lucide="wallet" class="w-5 h-5"></i>
+            </div>
+            <span class="px-1.5 py-0.5 rounded-[6px] bg-emerald-500/15 text-emerald-300 text-[11px] font-bold whitespace-nowrap">Sáng</span>
+          </div>
+          <div class="min-w-0">
+            <div class="text-[15px] font-extrabold text-white truncate">Thu Chi FinFlow</div>
+            <div class="text-[12px] text-emerald-400 font-semibold truncate mt-0.5">An toàn: 240k/ngày</div>
+          </div>
+        </button>
+
+        <!-- App 2: Lịch & Bảo Trì -->
+        <button onclick="switchApp('calendar')" id="card-app-calendar" class="p-3.5 rounded-[6px] bg-slate-800/90 border border-slate-700 hover:border-indigo-400 text-left space-y-2.5 transition-all active:scale-95">
+          <div class="flex items-center justify-between gap-2">
+            <div class="w-9 h-9 rounded-[6px] bg-indigo-500/20 text-indigo-400 flex items-center justify-center shrink-0">
+              <i data-lucide="calendar-clock" class="w-5 h-5"></i>
+            </div>
+            <span class="px-1.5 py-0.5 rounded-[6px] bg-rose-500 text-white text-[11px] font-extrabold whitespace-nowrap">2 gấp</span>
+          </div>
+          <div class="min-w-0">
+            <div class="text-[15px] font-extrabold text-white truncate">Lịch & Bảo Trì</div>
+            <div class="text-[12px] text-rose-300 font-semibold truncate mt-0.5">Thay nước cá trễ 1d</div>
+          </div>
+        </button>
+
+        <!-- App 3: Học Tập V9 (Dark Neon) -->
+        <button onclick="switchApp('study')" id="card-app-study" class="p-3.5 rounded-[6px] bg-[#050505] border border-zinc-700 hover:border-[#CCFF00] text-left space-y-2.5 transition-all active:scale-95">
+          <div class="flex items-center justify-between gap-2">
+            <div class="w-9 h-9 rounded-[6px] bg-[#CCFF00] text-black flex items-center justify-center shrink-0">
+              <i data-lucide="sparkles" class="w-5 h-5"></i>
+            </div>
+            <span class="px-1.5 py-0.5 rounded-[6px] bg-[#CCFF00]/20 text-[#CCFF00] text-[11px] font-extrabold whitespace-nowrap">4 thẻ</span>
+          </div>
+          <div class="min-w-0">
+            <div class="text-[15px] font-extrabold text-white truncate">Học Tập Reels</div>
+            <div class="text-[12px] text-[#CCFF00] font-semibold truncate mt-0.5">Lướt học & Sách</div>
+          </div>
+        </button>
+
+        <!-- App 4: Sổ Tay Đánh Giá -->
+        <button onclick="switchApp('reviews')" id="card-app-reviews" class="p-3.5 rounded-[6px] bg-slate-800/90 border border-slate-700 hover:border-rose-400 text-left space-y-2.5 transition-all active:scale-95">
+          <div class="flex items-center justify-between gap-2">
+            <div class="w-9 h-9 rounded-[6px] bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">
+              <i data-lucide="bookmark-check" class="w-5 h-5"></i>
+            </div>
+            <span class="px-1.5 py-0.5 rounded-[6px] bg-amber-500/20 text-amber-300 text-[11px] font-extrabold whitespace-nowrap">3 chờ</span>
+          </div>
+          <div class="min-w-0">
+            <div class="text-[15px] font-extrabold text-white truncate">Sổ Đánh Giá</div>
+            <div class="text-[12px] text-amber-300 font-semibold truncate mt-0.5">Chân ái & Né gấp</div>
+          </div>
+        </button>
+      </div>
+
+      <!-- Footer Hệ thống (Cài đặt chung & Tài khoản) -->
+      <div class="pt-2 border-t border-slate-800 flex items-center justify-between text-[13px] text-slate-400">
+        <span class="truncate">Đã đồng bộ Supabase • 4/4 App</span>
+        <button onclick="alert('Mở cài đặt tài khoản & ví chung')" class="text-white font-bold hover:text-emerald-400 whitespace-nowrap shrink-0 flex items-center gap-1">
+          <i data-lucide="settings" class="w-3.5 h-3.5"></i> Cài đặt
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentApp = 'finflow';
+    let previousApp = null;
+
+    // Nút OS Switcher tái sử dụng — tự thích ứng màu theo theme của từng App
+    function renderOsSwitcherBtn(theme = 'light') {
+      const cls = theme === 'dark'
+        ? 'bg-zinc-900 border-zinc-700 text-white hover:border-[#CCFF00]'
+        : 'bg-slate-100 border-slate-200 text-slate-800 hover:bg-slate-200';
+      return `
+        <button onclick="openSwitcher()" class="relative w-9 h-9 rounded-[6px] border ${cls} flex items-center justify-center shrink-0 active:scale-95 transition-all" title="Chuyển ứng dụng Life OS">
+          <i data-lucide="layout-grid" class="w-4 h-4"></i>
+          <span class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-rose-500 border-2 ${theme === 'dark' ? 'border-[#050505]' : 'border-white'}"></span>
+        </button>
+      `;
+    }
+
+    // 4 GIAO DIỆN ĐỘC LẬP HOÀN TOÀN (Header riêng, Theme riêng, Bottom Nav riêng)
+    const APPS = {
+      finflow: () => `
+        <div class="min-h-[100dvh] bg-slate-50 text-slate-900 animate-app-mount">
+          <!-- Header riêng của FinFlow -->
+          <header class="fixed top-0 inset-x-0 z-30 h-14 bg-white border-b border-slate-200 px-4 flex items-center justify-between gap-2 max-w-md mx-auto">
+            <div class="flex items-center gap-2.5 min-w-0">
+              ${renderOsSwitcherBtn('light')}
+              <span class="text-base font-extrabold text-slate-900 truncate">Thu Chi FinFlow</span>
+            </div>
+            <span class="px-2.5 py-1 rounded-[6px] bg-emerald-50 text-emerald-700 text-[13px] font-bold whitespace-nowrap">Tháng 12</span>
+          </header>
+
+          <!-- Workspace riêng của FinFlow -->
+          <main class="pt-16 pb-24 px-4 max-w-md mx-auto space-y-4">
+            <div class="bg-slate-900 text-white rounded-[6px] p-4 space-y-2 shadow-md">
+              <p class="text-[13px] text-slate-400">Hạn mức an toàn hôm nay</p>
+              <p class="font-mono-num text-2xl font-extrabold text-emerald-400">240.000 ₫</p>
+              <p class="text-[13px] text-slate-300">Giao diện & Bottom Nav dưới đây là của riêng FinFlow.</p>
+            </div>
+
+            <div class="bg-white border border-slate-200 rounded-[6px] p-3.5 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <p class="text-[14px] font-bold text-slate-900 truncate">Có 2 lịch bảo trì cần xử lý</p>
+                <p class="text-[12px] text-slate-500 truncate">Chạm để nhảy thẳng sang app Lịch</p>
+              </div>
+              <button onclick="deepLinkTo('calendar')" class="h-9 px-3 rounded-[6px] bg-indigo-50 text-indigo-700 text-[13px] font-bold whitespace-nowrap shrink-0">Mở Lịch →</button>
+            </div>
+          </main>
+
+          <!-- Bottom Nav RIÊNG của FinFlow (Tổng quan / Kế hoạch / + / Báo cáo / Ví) -->
+          <nav class="fixed bottom-0 inset-x-0 z-40 h-16 bg-white border-t border-slate-200 px-2 grid grid-cols-5 items-center max-w-md mx-auto">
+            <button class="h-12 rounded-[6px] flex flex-col items-center justify-center gap-0.5 text-emerald-600 font-bold"><i data-lucide="home" class="w-5 h-5"></i><span class="text-[12px]">Tổng quan</span></button>
+            <button class="h-12 rounded-[6px] flex flex-col items-center justify-center gap-0.5 text-slate-400"><i data-lucide="target" class="w-5 h-5"></i><span class="text-[12px]">Kế hoạch</span></button>
+            <div class="flex justify-center"><button class="w-12 h-11 rounded-[6px] bg-emerald-600 text-white flex items-center justify-center"><i data-lucide="mic" class="w-5 h-5"></i></button></div>
+            <button class="h-12 rounded-[6px] flex flex-col items-center justify-center gap-0.5 text-slate-400"><i data-lucide="pie-chart" class="w-5 h-5"></i><span class="text-[12px]">Báo cáo</span></button>
+            <button class="h-12 rounded-[6px] flex flex-col items-center justify-center gap-0.5 text-slate-400"><i data-lucide="credit-card" class="w-5 h-5"></i><span class="text-[12px]">Ví tiền</span></button>
+          </nav>
+        </div>
+      `,
+
+      calendar: () => `
+        <div class="min-h-[100dvh] bg-[#F1F5F9] text-slate-900 animate-app-mount">
+          <!-- Header riêng của Lịch V4 -->
+          <header class="fixed top-0 inset-x-0 z-30 h-14 bg-white/95 border-b border-slate-200 px-4 flex items-center justify-between gap-2 max-w-md mx-auto">
+            <div class="flex items-center gap-2.5 min-w-0">
+              ${renderOsSwitcherBtn('light')}
+              <span class="text-base font-extrabold text-slate-900 truncate">Lịch & Bảo Trì</span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              ${previousApp ? `<button onclick="switchApp('${previousApp}')" class="h-8 px-2.5 rounded-[6px] bg-slate-100 text-slate-700 text-[12px] font-bold whitespace-nowrap">← Quay lại</button>` : ''}
+              <span class="h-8 px-2 rounded-[6px] bg-amber-50 border border-amber-200 text-amber-700 text-[13px] font-bold flex items-center">🔥 12</span>
+            </div>
+          </header>
+
+          <main class="pt-16 pb-20 px-4 max-w-md mx-auto space-y-4">
+            <div class="bg-slate-900 text-white rounded-[6px] p-4 space-y-3">
+              <div class="flex justify-between items-center">
+                <span class="text-[12px] font-bold text-emerald-400 uppercase">Sắp diễn ra</span>
+                <span class="font-mono-num text-[13px] font-bold text-indigo-300">03:24:50</span>
+              </div>
+              <h2 class="text-lg font-extrabold">Đánh cầu lông (Sân Thủ Đức)</h2>
+              <p class="text-[13px] text-slate-400">App Lịch không cần Bottom Nav 5 nút thừa thãi — tối đa hóa không gian Timeline.</p>
+            </div>
+
+            <div class="bg-indigo-50 border border-indigo-200 rounded-[6px] p-3.5 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <p class="text-[14px] font-bold text-slate-900 truncate">Trống 3h25p tới giờ đánh cầu</p>
+                <p class="text-[12px] text-indigo-700 truncate">Chuyển nhanh sang Học Tập V9?</p>
+              </div>
+              <button onclick="deepLinkTo('study')" class="h-9 px-3 rounded-[6px] bg-indigo-600 text-white text-[13px] font-bold whitespace-nowrap shrink-0">Ôn ngay</button>
+            </div>
+          </main>
+
+          <!-- Nút + nổi riêng của Lịch (Không cần thanh đáy cồng kềnh) -->
+          <button onclick="alert('Mở form tạo lịch mới')" class="fixed bottom-5 right-5 z-40 h-12 px-4 rounded-[6px] bg-slate-900 text-white text-[14px] font-bold shadow-xl flex items-center gap-1.5">
+            <i data-lucide="plus" class="w-5 h-5"></i> Tạo lịch
+          </button>
+        </div>
+      `,
+
+      study: () => `
+        <div class="min-h-[100dvh] bg-[#050505] text-white animate-app-mount flex flex-col">
+          <!-- Header riêng của Học Tập V9 (Theme Đen Tuyền + Vàng Chanh) -->
+          <header class="fixed top-0 inset-x-0 z-30 h-14 px-4 flex items-center justify-between gap-2 max-w-md mx-auto bg-[#050505]/90 backdrop-blur-md">
+            <div class="flex items-center gap-2 min-w-0">
+              ${renderOsSwitcherBtn('dark')}
+              <div class="flex items-center gap-1 p-1 rounded-[6px] bg-zinc-900 border border-zinc-800">
+                <button class="h-7 px-2.5 rounded-[6px] bg-[#CCFF00] text-black text-[12px] font-extrabold whitespace-nowrap">Lướt Học</button>
+                <button class="h-7 px-2.5 rounded-[6px] text-zinc-400 text-[12px] font-bold whitespace-nowrap">Kho Báu</button>
+              </div>
+            </div>
+            <span class="font-display text-[13px] font-bold text-[#CCFF00] whitespace-nowrap">340 XP</span>
+          </header>
+
+          <!-- Tràn viền 100% cho Learning Reels -->
+          <main class="flex-1 pt-16 pb-6 px-4 max-w-md mx-auto w-full flex flex-col justify-between">
+            <div class="flex-1 my-3 rounded-[6px] bg-zinc-950 border border-zinc-800 p-6 flex flex-col justify-between">
+              <span class="text-[12px] font-bold text-[#CCFF00] uppercase tracking-widest">FLASHCARD 3D • FULLSCREEN</span>
+              <div class="my-auto space-y-2">
+                <h2 class="font-display text-4xl font-bold text-white leading-tight">Could you give me <span class="text-[#CCFF00]">a hand?</span></h2>
+                <p class="text-[14px] text-zinc-400">App Học Tập V9 chiếm trọn 100% màn hình đen tuyền, không bị dính thanh Nav sáng của FinFlow.</p>
+              </div>
+              <span class="text-[13px] text-zinc-500">Chạm nút ⊞ góc trên trái bất kỳ lúc nào để đổi App</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <button class="h-12 rounded-[6px] bg-zinc-900 border border-zinc-800 text-zinc-300 font-bold">Chưa thuộc</button>
+              <button class="h-12 rounded-[6px] bg-[#CCFF00] text-black font-extrabold">Đã thuộc (+20 XP)</button>
+            </div>
+          </main>
+        </div>
+      `,
+
+      reviews: () => `
+        <div class="min-h-[100dvh] bg-[#F1F5F9] text-slate-900 animate-app-mount">
+          <!-- Header riêng của Sổ Tay Đánh Giá -->
+          <header class="fixed top-0 inset-x-0 z-30 h-14 bg-white border-b border-slate-200 px-4 flex items-center justify-between gap-2 max-w-md mx-auto">
+            <div class="flex items-center gap-2.5 min-w-0">
+              ${renderOsSwitcherBtn('light')}
+              <span class="text-base font-extrabold text-slate-900 truncate">Sổ Đánh Giá</span>
+            </div>
+            <button class="h-9 px-3 rounded-[6px] bg-emerald-50 border border-emerald-200 text-emerald-700 text-[13px] font-extrabold flex items-center gap-1 whitespace-nowrap">
+              <i data-lucide="dices" class="w-4 h-4"></i> Chọn giúp
+            </button>
+          </header>
+
+          <main class="pt-16 pb-20 px-4 max-w-md mx-auto space-y-4">
+            <div class="bg-slate-900 text-white rounded-[6px] p-4 space-y-3">
+              <input type="text" placeholder="Tra nhanh món ăn, sản phẩm..." class="w-full h-11 px-3 rounded-[6px] bg-slate-800 border border-slate-700 text-white text-base focus:outline-none" />
+              <div class="grid grid-cols-2 gap-2.5">
+                <div class="p-3 rounded-[6px] bg-emerald-500/20 border border-emerald-500/40"><p class="text-[12px] text-emerald-300 font-bold">CHÂN ÁI</p><p class="text-xl font-extrabold">4</p></div>
+                <div class="p-3 rounded-[6px] bg-rose-500/20 border border-rose-500/40"><p class="text-[12px] text-rose-300 font-bold">NÉ GẤP</p><p class="text-xl font-extrabold">2</p></div>
+              </div>
+            </div>
+          </main>
+        </div>
+      `
+    };
+
+    function switchApp(appKey) {
+      if (appKey !== currentApp) previousApp = null;
+      currentApp = appKey;
+      closeSwitcher();
+      renderApp();
+    }
+
+    function deepLinkTo(appKey) {
+      previousApp = currentApp;
+      currentApp = appKey;
+      renderApp();
+    }
+
+    function renderApp() {
+      document.getElementById('os-app-root').innerHTML = APPS[currentApp]();
+      // Đánh dấu viền sáng cho app đang mở trong Switcher
+      ['finflow', 'calendar', 'study', 'reviews'].forEach(k => {
+        const el = document.getElementById(`card-app-${k}`);
+        if (el) el.classList.toggle('ring-2', k === currentApp);
+        if (el) el.classList.toggle('ring-white', k === currentApp);
+      });
+      lucide.createIcons();
+    }
+
+    function openSwitcher() {
+      document.getElementById('os-switcher-overlay').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closeSwitcher() {
+      document.getElementById('os-switcher-overlay').classList.add('hidden');
+    }
+
+    renderApp();
+  </script>
+</body>
+</html>

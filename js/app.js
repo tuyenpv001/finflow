@@ -3,6 +3,7 @@ import { getCurrentMonthKey } from './rules/format.rules.js';
 import { DEFAULT_WALLETS, DEFAULT_CATEGORIES } from './rules/finance.rules.js';
 import { PURPOSE_STATUSES } from './rules/purpose.rules.js';
 import { PSYCHOLOGY_DEFAULTS, COOLING_STATUSES } from './rules/psychology.rules.js';
+import { sortReviewsDesc } from './rules/review.rules.js';
 import {
   encryptJsonWithPassword,
   decryptJsonWithPassword,
@@ -20,6 +21,10 @@ import {
   updateCoolingVaultItem,
   updateCoolingVaultStatus,
   deleteCoolingVaultItem,
+  createPersonalReview,
+  updatePersonalReview,
+  incrementPersonalReviewUses,
+  deletePersonalReview,
   upsertBudget,
   deleteBudget,
   createSavingGoal,
@@ -38,12 +43,22 @@ import {
   unlockAppShell,
 } from './ui/auth.ui.js';
 import { showToast as showComponentToast } from './ui/components.ui.js';
+import {
+  initOsShell,
+  renderOsSwitcherButton,
+  switchApp,
+  resetOsShellForAuth,
+} from './core/os-shell.js';
+import { mountCalendarApp } from './ui/calendar.ui.js';
+import { mountStudyApp } from './ui/study.ui.js';
+import { mountReviewApp } from './ui/review.ui.js';
 import { renderDashboardView } from './ui/dashboard.ui.js';
 import { openTransactionModal } from './ui/transaction.ui.js';
 import { renderReportView } from './ui/report.ui.js';
 import { renderPlanAndSettingsView } from './ui/plan.ui.js';
 
 const APP_ROOT_ID = 'app-root';
+const FINFLOW_CONTAINER_ID = 'app-container-finflow';
 const AUTH_ROOT_ID = 'auth-root';
 const CONFIRM_MODAL_ID = 'finflow-confirm-modal';
 
@@ -207,6 +222,13 @@ function normalizeAppState(raw) {
       .map((item) => ({ ...item }))
   );
 
+  const rawPersonalReviews = Array.isArray(source.personalReviews) ? source.personalReviews : [];
+  const personalReviews = sortReviewsDesc(
+    rawPersonalReviews
+      .filter((item) => item && typeof item === 'object')
+      .map((item) => ({ ...item }))
+  );
+
   return {
     profile: source.profile ? { ...source.profile, hourlyWage } : null,
     transactions,
@@ -226,6 +248,7 @@ function normalizeAppState(raw) {
         : [],
     purposes: Array.isArray(source.purposes) ? clonePurposes(source.purposes) : [],
     coolingVault,
+    personalReviews,
     preferences: {
       theme: source.preferences?.theme || source.profile?.themeMode || 'light',
       currency: source.preferences?.currency || source.profile?.currencyCode || 'VND',
@@ -256,6 +279,28 @@ function resolveAppRoot() {
 
   appRootEl = mount;
   return appRootEl;
+}
+
+/**
+ * Resolve `#app-container-finflow` inside `#app-root`, preserving `#os-external-app-root`.
+ * @returns {HTMLElement}
+ */
+function resolveFinFlowContainer() {
+  const appRoot = resolveAppRoot();
+  let container = document.getElementById(FINFLOW_CONTAINER_ID);
+  if (!container || !appRoot.contains(container)) {
+    container = document.createElement('div');
+    container.id = FINFLOW_CONTAINER_ID;
+    container.className = 'min-h-[100dvh] w-full bg-slate-50 text-slate-900';
+    appRoot.prepend(container);
+  }
+  if (!document.getElementById('os-external-app-root')) {
+    const extRoot = document.createElement('div');
+    extRoot.id = 'os-external-app-root';
+    extRoot.className = 'hidden min-h-[100dvh] w-full';
+    appRoot.appendChild(extRoot);
+  }
+  return container;
 }
 
 /**
@@ -2166,7 +2211,7 @@ function renderCurrentRouteView() {
  */
 function renderAuthenticatedShell() {
   if (!currentUser || !appState) return;
-  const mount = resolveAppRoot();
+  const mount = resolveFinFlowContainer();
   const displayName = getDisplayName();
   const isHidden = Boolean(appState?.preferences?.isBalanceHidden);
 
@@ -2199,14 +2244,15 @@ function renderAuthenticatedShell() {
         aria-label="Thanh điều hướng máy tính"
       >
         <div class="px-4 pt-6 pb-5 border-b border-slate-100">
-          <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-[6px] bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-sm">
+          <div class="flex items-center gap-2.5">
+            ${renderOsSwitcherButton('light')}
+            <div class="w-10 h-10 rounded-[6px] bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-sm shrink-0">
               <i data-lucide="wallet" class="w-5 h-5"></i>
             </div>
             <div class="min-w-0">
               <div class="flex items-center gap-1.5">
-                <span class="text-lg font-extrabold tracking-tight text-slate-900">FinFlow</span>
-                <span class="inline-flex items-center px-1.5 py-0.5 rounded-[6px] text-[13px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200/70">Cloud</span>
+                <span class="whitespace-nowrap text-lg font-extrabold tracking-tight text-slate-900">FinFlow</span>
+                <span class="inline-flex shrink-0 whitespace-nowrap items-center px-1.5 py-0.5 rounded-[6px] text-[13px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200/70">Cloud</span>
               </div>
               <p class="text-[13px] text-slate-500 truncate">${escapeHtml(displayName)}</p>
             </div>
@@ -2263,12 +2309,15 @@ function renderAuthenticatedShell() {
         <!-- Mobile Top Header -->
         <header class="md:hidden sticky top-0 z-30 pt-[env(safe-area-inset-top)] bg-white/90 backdrop-blur-md border-b border-slate-200/80">
           <div class="px-4 h-14 flex items-center justify-between gap-2">
-            <button type="button" data-nav-route="dashboard" class="min-h-[44px] flex items-center gap-2.5 text-left active:scale-95 transition min-w-0">
-              <span class="w-9 h-9 rounded-[6px] bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-sm shrink-0">
-                <i data-lucide="wallet" class="w-4 h-4"></i>
-              </span>
-              <span class="text-lg font-bold text-slate-900 truncate">${escapeHtml(activeNav.label)}</span>
-            </button>
+            <div class="flex items-center gap-2 min-w-0">
+              ${renderOsSwitcherButton('light')}
+              <button type="button" data-nav-route="dashboard" class="min-h-[44px] flex items-center gap-2.5 text-left active:scale-95 transition min-w-0">
+                <span class="w-9 h-9 rounded-[6px] bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-sm shrink-0">
+                  <i data-lucide="wallet" class="w-4 h-4"></i>
+                </span>
+                <span class="text-lg font-bold text-slate-900 truncate">${escapeHtml(activeNav.label)}</span>
+              </button>
+            </div>
 
             <div class="flex items-center gap-1.5 shrink-0">
               <button
@@ -2379,6 +2428,122 @@ function renderAuthenticatedShell() {
 }
 
 /**
+ * Create a new personal review item in Supabase & update appState.
+ * @param {object} payload
+ * @returns {Promise<object>}
+ */
+async function handleCreatePersonalReview(payload) {
+  if (!payload || !appState || !currentUser?.id) {
+    throw new Error('Phiên đăng nhập chưa sẵn sàng để lưu đánh giá.');
+  }
+  if (!Array.isArray(appState.personalReviews)) {
+    appState.personalReviews = [];
+  }
+  try {
+    const created = await createPersonalReview(payload, currentUser.id);
+    appState.personalReviews = sortReviewsDesc([created, ...appState.personalReviews]);
+    return created;
+  } catch (error) {
+    const msg = formatApiError(error, 'Không thể lưu đánh giá mới lên Supabase.');
+    showToast({ title: 'Lỗi Sổ Đánh Giá', message: msg, type: 'error', duration: 5000 });
+    throw new Error(msg);
+  }
+}
+
+/**
+ * Update an existing personal review item in Supabase & update appState.
+ * @param {string} reviewId
+ * @param {object} updates
+ * @returns {Promise<object>}
+ */
+async function handleUpdatePersonalReview(reviewId, updates) {
+  if (!reviewId || !appState || !currentUser?.id) {
+    throw new Error('Không tìm thấy đánh giá cần cập nhật.');
+  }
+  try {
+    const updated = await updatePersonalReview(reviewId, updates, currentUser.id);
+    const list = Array.isArray(appState.personalReviews) ? appState.personalReviews : [];
+    const idx = list.findIndex((item) => item.id === reviewId);
+    if (idx !== -1) {
+      const nextList = [...list];
+      nextList[idx] = updated;
+      appState.personalReviews = sortReviewsDesc(nextList);
+    } else {
+      appState.personalReviews = sortReviewsDesc([updated, ...list]);
+    }
+    showToast('Đã cập nhật đánh giá.', 'success');
+    return updated;
+  } catch (error) {
+    const msg = formatApiError(error, 'Không thể cập nhật đánh giá.');
+    showToast({ title: 'Lỗi Sổ Đánh Giá', message: msg, type: 'error', duration: 5000 });
+    throw new Error(msg);
+  }
+}
+
+/**
+ * Increment uses_count for a Chân ái review item in Supabase & update appState.
+ * @param {string} reviewId
+ * @returns {Promise<object>}
+ */
+async function handleIncrementPersonalReviewUses(reviewId) {
+  if (!reviewId || !appState || !currentUser?.id) {
+    throw new Error('Không tìm thấy đánh giá để tăng lượt dùng.');
+  }
+  const list = Array.isArray(appState.personalReviews) ? appState.personalReviews : [];
+  const current = list.find((item) => item.id === reviewId);
+  const nextUses = current ? Math.max(1, Number(current.usesCount || 1)) + 1 : null;
+
+  try {
+    const updated = await incrementPersonalReviewUses(reviewId, nextUses, currentUser.id);
+    const idx = list.findIndex((item) => item.id === reviewId);
+    if (idx !== -1) {
+      const nextList = [...list];
+      nextList[idx] = updated;
+      appState.personalReviews = sortReviewsDesc(nextList);
+    } else {
+      appState.personalReviews = sortReviewsDesc([updated, ...list]);
+    }
+    return updated;
+  } catch (error) {
+    const msg = formatApiError(error, 'Không thể tăng số lần dùng.');
+    showToast({ title: 'Lỗi Sổ Đánh Giá', message: msg, type: 'error', duration: 5000 });
+    throw new Error(msg);
+  }
+}
+
+/**
+ * Confirm & delete a personal review item from Supabase and appState.
+ * @param {string} reviewId
+ * @returns {Promise<boolean>}
+ */
+async function handleDeletePersonalReview(reviewId) {
+  if (!reviewId || !appState || !currentUser?.id) return false;
+  const confirmed = await confirmAction(
+    'Xóa đánh giá này?',
+    'Mục đánh giá sẽ bị xóa khỏi Sổ Đánh Giá của bạn.',
+    'Xóa'
+  );
+  if (!confirmed) return false;
+
+  try {
+    await deletePersonalReview(reviewId, currentUser.id);
+    appState.personalReviews = (appState.personalReviews || []).filter(
+      (item) => item.id !== reviewId
+    );
+    showToast('Đã xóa mục khỏi Sổ Đánh Giá.', 'info');
+    return true;
+  } catch (error) {
+    showToast({
+      title: 'Lỗi xóa đánh giá',
+      message: formatApiError(error, 'Không thể xóa mục đánh giá.'),
+      type: 'error',
+      duration: 5000,
+    });
+    return false;
+  }
+}
+
+/**
  * Adopt an already-authenticated Supabase user & hydrated state, unlock shell, and render SPA.
  */
 function adoptAuthenticatedSession(user, session, loadedState, profile = null) {
@@ -2397,6 +2562,32 @@ function adoptAuthenticatedSession(user, session, loadedState, profile = null) {
   unlockAppShell({ authRoot: resolveAuthRoot(), appRoot: resolveAppRoot() });
   syncRouteFromHash();
   renderAuthenticatedShell();
+
+  initOsShell({
+    externalApps: {
+      calendar: mountCalendarApp,
+      study: mountStudyApp,
+      reviews: (container, shellCtx) =>
+        mountReviewApp(container, {
+          ...shellCtx,
+          getState: () => appState,
+          onCreateReview: handleCreatePersonalReview,
+          onUpdateReview: handleUpdatePersonalReview,
+          onIncrementReviewUses: handleIncrementPersonalReviewUses,
+          onDeleteReview: handleDeletePersonalReview,
+          showToast,
+        }),
+    },
+    onFinFlowShow: () => {
+      if (!document.getElementById('finflow-view-root') && currentUser && appState) {
+        renderAuthenticatedShell();
+      }
+    },
+    onOpenSettings: () => {
+      switchApp('finflow');
+      navigateTo('me');
+    },
+  });
 }
 
 /**
@@ -2409,9 +2600,7 @@ function showAuthGatekeeper(initialNotice = '') {
 
   closeTransientModals();
   destroyAuthGatekeeper();
-  if (appRoot) {
-    appRoot.innerHTML = '';
-  }
+  resetOsShellForAuth();
   lockAppShell({ authRoot, appRoot });
 
   activeAuthController = mountAuthGatekeeper({
@@ -2469,10 +2658,7 @@ function handleSignedOut(noticeMessage = '', noticeType = 'info') {
   appState = null;
 
   closeTransientModals();
-  const appRoot = resolveAppRoot();
-  if (appRoot) {
-    appRoot.innerHTML = '';
-  }
+  resetOsShellForAuth();
 
   if (noticeMessage && wasLoggedIn) {
     showToast(noticeMessage, noticeType);

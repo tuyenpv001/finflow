@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Life OS — Sách & Flashcard V9 (Full Template)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Newsreader:ital,opsz,wght@0,6..72,600;1,6..72,600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --acid: #CCFF00;
+      --paper: #F6F4EC;
+    }
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: #050505;
+      color: #FAFAFA;
+      -webkit-tap-highlight-color: transparent;
+      overflow: hidden;
+    }
+    .font-display { font-family: 'Space Grotesk', sans-serif; }
+    .font-book { font-family: 'Newsreader', serif; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* TikTok-style Vertical Snap Feed */
+    .reel-container {
+      height: calc(100dvh - 64px);
+      overflow-y: scroll;
+      scroll-snap-type: y mandatory;
+      scroll-behavior: smooth;
+    }
+    .reel-container::-webkit-scrollbar { display: none; }
+    .reel-slide {
+      height: calc(100dvh - 64px);
+      scroll-snap-align: start;
+      scroll-snap-stop: always;
+    }
+
+    /* 3D Holographic Tilt Card */
+    .holo-card {
+      transform-style: preserve-3d;
+      transition: transform 0.15s ease-out;
+      background: linear-gradient(135deg, #141416 0%, #0A0A0C 100%);
+    }
+    .holo-glare {
+      background: radial-gradient(circle at var(--mx, 50%) var(--my, 50%), rgba(204, 255, 0, 0.16) 0%, transparent 60%);
+    }
+
+    /* Highlighter Swipe Animation */
+    .highlight-ink {
+      background: linear-gradient(90deg, #CCFF00 50%, transparent 50%);
+      background-size: 200% 100%;
+      background-position: 100% 0;
+      transition: background-position 0.65s cubic-bezier(0.22, 1, 0.36, 1), color 0.3s ease;
+    }
+    .highlight-ink.active {
+      background-position: 0 0;
+      color: #050505;
+    }
+
+    /* Ink Stamp Pop */
+    @keyframes stamp-slam {
+      0% { transform: scale(2.2) rotate(-14deg); opacity: 0; }
+      70% { transform: scale(0.95) rotate(-8deg); opacity: 1; }
+      100% { transform: scale(1) rotate(-8deg); opacity: 1; }
+    }
+    .stamp-active { animation: stamp-slam 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+
+    @keyframes float-up {
+      0% { transform: translate(-50%, 0) scale(0.9); opacity: 1; }
+      100% { transform: translate(-50%, -50px) scale(1.15); opacity: 0; }
+    }
+    .xp-float {
+      position: fixed; pointer-events: none; z-index: 120;
+      animation: float-up 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-6px); }
+      75% { transform: translateX(6px); }
+    }
+    .animate-shake { animation: shake 0.25s ease-in-out; }
+  </style>
+</head>
+<body class="antialiased select-none">
+
+  <!-- ===================================================================== -->
+  <!-- LAYER 1: FLOATING MINIMALIST TOP BAR (z-30)                           -->
+  <!-- ===================================================================== -->
+  <header class="fixed top-0 inset-x-0 z-30 h-14 px-4 flex items-center justify-between bg-gradient-to-b from-[#050505] via-[#050505]/90 to-transparent pointer-events-none max-w-md mx-auto">
+    <div class="flex items-center gap-1 p-1 rounded-[6px] bg-zinc-900/95 border border-zinc-800 backdrop-blur-md pointer-events-auto">
+      <button id="btn-mode-feed" onclick="switchTopView('feed')" class="h-8 px-3 rounded-[6px] bg-[#CCFF00] text-black text-[13px] font-extrabold whitespace-nowrap transition-all">
+        Lướt Học
+      </button>
+      <button id="btn-mode-vault" onclick="switchTopView('vault')" class="h-8 px-3 rounded-[6px] text-zinc-400 hover:text-white text-[13px] font-bold whitespace-nowrap transition-all">
+        Kho Báu
+      </button>
+    </div>
+
+    <div class="flex items-center gap-2 pointer-events-auto shrink-0">
+      <div class="h-9 px-2.5 rounded-[6px] bg-zinc-900/95 border border-zinc-800 flex items-center gap-1.5">
+        <span class="w-2 h-2 rounded-full bg-[#CCFF00] animate-pulse"></span>
+        <span id="xp-display" class="font-display text-[14px] font-bold text-[#CCFF00] tabular-nums whitespace-nowrap">340 XP</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- VIEW A: VERTICAL LEARNING REELS (SCROLL SNAP)                         -->
+  <!-- ===================================================================== -->
+  <main id="view-feed" class="reel-container max-w-md mx-auto">
+
+    <!-- REEL 1: HOLOGRAPHIC 3D TILT FLASHCARD -->
+    <section class="reel-slide pt-16 pb-5 px-4 flex flex-col justify-between relative">
+      <div class="flex items-center justify-between text-[13px] text-zinc-400">
+        <span class="font-display font-bold uppercase tracking-widest text-[#CCFF00] whitespace-nowrap">01 / FLASHCARD 3D</span>
+        <span id="r1-deck" class="px-2 py-0.5 rounded-[6px] bg-zinc-900 border border-zinc-800 text-zinc-300 font-semibold whitespace-nowrap">Giao tiếp • Box 1</span>
+      </div>
+
+      <div id="holo-card" onmousemove="tiltCard(event)" onmouseleave="resetTilt()" onclick="toggleHoloFlip()" class="holo-card relative w-full flex-1 my-4 rounded-[6px] border border-zinc-800 p-6 flex flex-col justify-between overflow-hidden cursor-pointer shadow-2xl">
+        <div id="holo-glare" class="holo-glare absolute inset-0 pointer-events-none"></div>
+
+        <div class="relative z-10 flex items-center justify-between gap-2">
+          <span id="holo-side-label" class="px-2.5 py-1 rounded-[6px] bg-zinc-900 border border-zinc-700 text-[12px] font-bold text-zinc-300 uppercase tracking-wider whitespace-nowrap">Mặt trước</span>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="speakCurrentHolo(0.7, event)" class="h-9 px-2.5 rounded-[6px] bg-zinc-900 border border-zinc-700 text-zinc-200 text-[13px] font-bold whitespace-nowrap active:scale-95">
+              🐢 0.7x
+            </button>
+            <button onclick="speakCurrentHolo(1.0, event)" class="w-9 h-9 rounded-[6px] bg-[#CCFF00] text-black flex items-center justify-center active:scale-95">
+              <i data-lucide="volume-2" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <div id="holo-front" class="relative z-10 my-auto space-y-3">
+          <h2 id="r1-front" class="font-display text-4xl font-bold tracking-tight text-white leading-[1.12]">Could you give me a hand?</h2>
+          <p id="r1-phonetic" class="font-mono text-[14px] text-zinc-400">/kʊdʒu ˈɡɪmi ə hænd/</p>
+        </div>
+
+        <div id="holo-back" class="hidden relative z-10 my-auto space-y-4">
+          <h2 id="r1-back" class="text-3xl font-extrabold text-[#CCFF00] leading-tight">Bạn giúp tôi một tay được không?</h2>
+          <div class="p-3.5 rounded-[6px] bg-zinc-900/90 border border-zinc-800">
+            <p id="r1-example" class="text-[15px] text-zinc-200 leading-relaxed">“Hey, this box is heavy. Could you give me a hand?”</p>
+          </div>
+        </div>
+
+        <div class="relative z-10 flex items-center justify-between text-[13px] text-zinc-500 pt-3 border-t border-zinc-800/80">
+          <span>Chạm thẻ để lật</span>
+          <span class="text-zinc-400 font-semibold">Vuốt lên để tiếp ↓</span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5">
+        <button onclick="markHoloCard('again', event)" class="h-12 rounded-[6px] bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-zinc-300 text-[15px] font-bold whitespace-nowrap active:scale-95 transition-all">
+          Chưa thuộc
+        </button>
+        <button onclick="markHoloCard('master', event)" class="h-12 rounded-[6px] bg-[#CCFF00] hover:bg-[#d9ff33] text-black text-[15px] font-extrabold whitespace-nowrap active:scale-95 transition-all">
+          Đã thuộc (+20 XP)
+        </button>
+      </div>
+    </section>
+
+    <!-- REEL 2: TRANG SÁCH GIẤY THẬT + QUẸT BÚT DẠ QUANG -->
+    <section class="reel-slide pt-16 pb-5 px-4 flex flex-col justify-between bg-[#F6F4EC] text-zinc-950 relative">
+      <div class="flex items-center justify-between text-[13px] text-zinc-500 border-b border-zinc-300/80 pb-2.5 gap-2">
+        <span class="font-display font-bold uppercase tracking-widest text-zinc-900 whitespace-nowrap shrink-0">02 / TRANG SÁCH</span>
+        <span id="r2-book-title" class="font-semibold text-zinc-700 truncate">Tâm Lý Học Về Tiền</span>
+      </div>
+
+      <div class="my-auto space-y-5 relative py-4">
+        <p id="r2-chapter" class="text-[13px] font-bold uppercase tracking-widest text-zinc-400 truncate">Ý đúc kết cốt lõi</p>
+
+        <blockquote id="r2-quote" class="font-book text-[25px] leading-[1.38] text-zinc-900 font-semibold">
+          “Chi tiêu để khoe với mọi người mình giàu có là cách nhanh nhất để trở nên nghèo đi.
+          <span id="book-hl" class="highlight-ink px-1 rounded-[4px]">Sự giàu có thực sự là số tiền bạn KHÔNG tiêu</span>,
+          chứ không phải món đồ đắt tiền bạn trưng ra.”
+        </blockquote>
+
+        <div id="book-stamp" class="hidden absolute right-2 top-8 px-3 py-1 rounded-[6px] border-2 border-emerald-600 text-emerald-700 font-display text-[13px] font-extrabold uppercase tracking-widest bg-[#F6F4EC]/95">
+          ĐÃ LƯU VÀO NÃO ✓
+        </div>
+
+        <div class="p-4 rounded-[6px] bg-white border border-zinc-300/80 shadow-sm space-y-1">
+          <div class="flex items-center gap-1.5 text-[12px] font-extrabold text-zinc-900 uppercase tracking-wider">
+            <i data-lucide="arrow-up-right" class="w-4 h-4 text-emerald-600"></i>
+            <span>Áp dụng ngay hôm nay</span>
+          </div>
+          <p id="r2-action" class="text-[14px] text-zinc-600 leading-relaxed">
+            Mọi món muốn mua ngẫu hứng trên 200k hôm nay sẽ cho vào Kho đóng băng 48h trước khi quẹt ví.
+          </p>
+        </div>
+      </div>
+
+      <button id="btn-highlight" onclick="triggerHighlighter(event)" class="w-full h-12 rounded-[6px] bg-zinc-950 text-[#CCFF00] text-[15px] font-extrabold flex items-center justify-center gap-2 active:scale-95 transition-all shadow-lg whitespace-nowrap">
+        <i data-lucide="highlighter" class="w-5 h-5"></i>
+        <span>Quẹt bút dạ quang (+25 XP)</span>
+      </button>
+    </section>
+
+    <!-- REEL 3: PHẢN XẠ TỐC ĐỘ 5 GIÂY (HYPER-SPEED DUEL) -->
+    <section class="reel-slide pt-16 pb-5 px-4 flex flex-col justify-between bg-[#050505] relative">
+      <div class="flex items-center justify-between text-[13px] gap-2">
+        <span class="font-display font-bold uppercase tracking-widest text-[#00F0FF] whitespace-nowrap">03 / PHẢN XẠ 5 GIÂY</span>
+        <span id="duel-combo" class="px-2 py-0.5 rounded-[6px] bg-zinc-900 border border-zinc-800 text-[#CCFF00] font-bold tabular-nums whitespace-nowrap">COMBO x1</span>
+      </div>
+
+      <div class="my-auto space-y-6 text-center">
+        <div class="w-full h-2 bg-zinc-900 rounded-full overflow-hidden">
+          <div id="duel-bar" class="h-full bg-[#00F0FF] rounded-full transition-all duration-100" style="width: 100%"></div>
+        </div>
+
+        <div class="space-y-2 py-3">
+          <p class="text-[13px] font-bold uppercase tracking-widest text-zinc-500">Chọn nghĩa đúng thật nhanh</p>
+          <h2 id="duel-word" class="font-display text-4xl font-bold text-white tracking-tight">It slipped my mind</h2>
+        </div>
+
+        <div id="duel-options" class="grid grid-cols-1 gap-3"></div>
+      </div>
+
+      <p class="text-center text-[13px] text-zinc-500">Vuốt lên để sang Phòng Luyện Nói ↓</p>
+    </section>
+
+    <!-- REEL 4: LUYỆN NÓI NỐI ÂM (VOICE SHADOWING) -->
+    <section class="reel-slide pt-16 pb-5 px-4 flex flex-col justify-between bg-[#050505] relative">
+      <div class="flex items-center justify-between text-[13px] gap-2">
+        <span class="font-display font-bold uppercase tracking-widest text-rose-400 whitespace-nowrap">04 / LUYỆN NÓI NỐI ÂM</span>
+        <button onclick="speakText('How far is it on foot?', 0.8, event)" class="h-8 px-2.5 rounded-[6px] bg-zinc-900 border border-zinc-800 text-zinc-200 text-[13px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0">
+          <i data-lucide="volume-2" class="w-3.5 h-3.5 text-[#CCFF00]"></i> Nghe mẫu
+        </button>
+      </div>
+
+      <div class="my-auto text-center space-y-5">
+        <h2 class="font-display text-4xl font-bold text-white leading-tight">
+          How <span class="text-rose-400">far is it</span><br/>on foot?
+        </h2>
+        <p class="text-[16px] font-semibold text-zinc-400">Đi bộ tới đó mất bao xa?</p>
+
+        <div id="voice-badge" class="hidden inline-flex items-center gap-2 px-3 py-1.5 rounded-[6px] bg-[#CCFF00]/15 border border-[#CCFF00]/40 text-[#CCFF00] font-display text-[15px] font-bold">
+          <span>✓ 96% CHUẨN BẢN XỨ</span>
+        </div>
+
+        <div class="pt-4 flex flex-col items-center gap-3">
+          <button id="btn-reel-mic" onclick="runVoiceShadow(event)" class="w-20 h-20 rounded-[6px] bg-rose-500 hover:bg-rose-400 text-white flex items-center justify-center shadow-[0_0_30px_rgba(244,63,94,0.4)] active:scale-95 transition-all">
+            <i data-lucide="mic" class="w-8 h-8"></i>
+          </button>
+          <p id="reel-mic-hint" class="text-[14px] font-semibold text-zinc-400">Chạm Micro để đọc to câu trên</p>
+        </div>
+      </div>
+
+      <button onclick="scrollToTopReel()" class="h-12 w-full rounded-[6px] bg-zinc-900 border border-zinc-800 text-zinc-300 text-[14px] font-bold whitespace-nowrap">
+        ↑ Quay lại đầu vòng học
+      </button>
+    </section>
+
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- VIEW B: KHO BÁU TRI THỨC (KNOWLEDGE VAULT — SEARCH & MANAGE)          -->
+  <!-- ===================================================================== -->
+  <section id="view-vault" class="hidden h-[calc(100dvh-64px)] overflow-y-auto pt-16 pb-8 px-4 max-w-md mx-auto space-y-4 no-scrollbar">
+    <!-- Thống kê Bento 2 cột -->
+    <div class="grid grid-cols-2 gap-3">
+      <div class="p-4 rounded-[6px] bg-[#CCFF00] text-black space-y-1">
+        <p class="text-[12px] font-extrabold uppercase tracking-wider opacity-70 truncate">Flashcard</p>
+        <p id="stat-fc-count" class="font-display text-3xl font-bold tabular-nums">4</p>
+        <p class="text-[13px] font-bold truncate">Mẫu câu đang luyện</p>
+      </div>
+      <div class="p-4 rounded-[6px] bg-[#F6F4EC] text-black space-y-1">
+        <p class="text-[12px] font-extrabold uppercase tracking-wider opacity-60 truncate">Đúc kết sách</p>
+        <p id="stat-bk-count" class="font-display text-3xl font-bold tabular-nums">3</p>
+        <p class="text-[13px] font-bold truncate">Ý đã lưu trong kho</p>
+      </div>
+    </div>
+
+    <!-- Tìm kiếm không dấu & Bộ lọc -->
+    <div class="space-y-2.5">
+      <div class="relative">
+        <i data-lucide="search" class="w-4 h-4 text-zinc-500 absolute left-3.5 top-3.5"></i>
+        <input id="vault-search" oninput="renderVault()" type="text" placeholder="Tìm từ vựng, tên sách, ý đúc kết..." class="w-full h-11 pl-10 pr-4 rounded-[6px] bg-zinc-900 border border-zinc-800 text-white text-base focus:outline-none focus:border-[#CCFF00]" />
+      </div>
+
+      <div class="flex items-center gap-2 overflow-x-auto no-scrollbar">
+        <button onclick="setVaultFilter('all')" id="vf-all" class="h-9 px-3.5 rounded-[6px] bg-[#CCFF00] text-black text-[13px] font-extrabold whitespace-nowrap shrink-0">Tất cả</button>
+        <button onclick="setVaultFilter('flashcard')" id="vf-flashcard" class="h-9 px-3.5 rounded-[6px] bg-zinc-900 border border-zinc-800 text-zinc-400 text-[13px] font-bold whitespace-nowrap shrink-0">Flashcard</button>
+        <button onclick="setVaultFilter('book')" id="vf-book" class="h-9 px-3.5 rounded-[6px] bg-zinc-900 border border-zinc-800 text-zinc-400 text-[13px] font-bold whitespace-nowrap shrink-0">Sổ Tay Sách</button>
+      </div>
+    </div>
+
+    <!-- Danh sách dữ liệu trong Kho Báu -->
+    <div id="vault-list" class="space-y-2.5"></div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- LAYER 3: MOBILE BOTTOM NAVIGATION (z-40)                              -->
+  <!-- ===================================================================== -->
+  <nav class="fixed bottom-0 inset-x-0 z-40 h-16 bg-[#050505] border-t border-zinc-900 px-2 grid grid-cols-5 items-center max-w-md mx-auto">
+    <button class="h-12 rounded-[6px] flex flex-col items-center justify-center gap-0.5 text-zinc-500">
+      <i data-lucide="wallet" class="w-5 h-5"></i>
+      <span class="text-[13px] leading-none whitespace-nowrap">Thu Chi</span>
+    </button>
+    <button class="h-12 rounded-[6px] flex flex-col items-center justify-center gap-0.5 text-zinc-500">
+      <i data-lucide="calendar-clock" class="w-5 h-5"></i>
+      <span class="text-[13px] leading-none whitespace-nowrap">Lịch</span>
+    </button>
+    <div class="flex items-center justify-center">
+      <button onclick="openAddModal()" class="w-12 h-11 rounded-[6px] bg-[#CCFF00] text-black flex items-center justify-center font-bold active:scale-95 transition-transform" aria-label="Thêm mới">
+        <i data-lucide="plus" class="w-6 h-6"></i>
+      </button>
+    </div>
+    <button class="h-12 rounded-[6px] flex flex-col items-center justify-center gap-0.5 text-[#CCFF00] font-bold">
+      <i data-lucide="sparkles" class="w-5 h-5"></i>
+      <span class="text-[13px] leading-none whitespace-nowrap">Học Tập</span>
+    </button>
+    <button class="h-12 rounded-[6px] flex flex-col items-center justify-center gap-0.5 text-zinc-500">
+      <i data-lucide="layout-grid" class="w-5 h-5"></i>
+      <span class="text-[13px] leading-none whitespace-nowrap">Ứng Dụng</span>
+    </button>
+  </nav>
+
+  <!-- ===================================================================== -->
+  <!-- QUICK ADD BOTTOM SHEET (THÊM FLASHCARD & Ý ĐÚC KẾT SÁCH)              -->
+  <!-- ===================================================================== -->
+  <div id="add-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-[2px] flex items-end md:items-center justify-center p-0 md:p-4">
+    <div class="w-full max-w-md bg-zinc-950 border border-zinc-800 rounded-t-[6px] md:rounded-[6px] p-4 space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-bold text-white">Nạp kiến thức mới</h3>
+        <button onclick="closeAddModal()" class="w-10 h-10 rounded-[6px] text-zinc-400 hover:bg-zinc-900 flex items-center justify-center">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- 2 Tab: Flashcard vs Ý Đúc Kết Sách -->
+      <div class="grid grid-cols-2 gap-1.5 p-1 bg-zinc-900 rounded-[6px]">
+        <button id="add-tab-fc" onclick="switchAddTab('fc')" type="button" class="h-10 rounded-[6px] bg-[#CCFF00] text-black text-[14px] font-extrabold whitespace-nowrap">
+          + Flashcard
+        </button>
+        <button id="add-tab-bk" onclick="switchAddTab('bk')" type="button" class="h-10 rounded-[6px] text-zinc-400 text-[14px] font-bold whitespace-nowrap">
+          + Ý Đúc Kết Sách
+        </button>
+      </div>
+
+      <!-- Form Flashcard -->
+      <form id="form-add-fc" onsubmit="handleSaveFlashcard(event)" class="space-y-3">
+        <input id="fc-in-front" type="text" required placeholder="Từ vựng / Mẫu câu tiếng Anh *" class="w-full h-11 px-3 rounded-[6px] bg-zinc-900 border border-zinc-800 text-white text-base focus:outline-none focus:border-[#CCFF00]" />
+        <input id="fc-in-back" type="text" required placeholder="Nghĩa tiếng Việt *" class="w-full h-11 px-3 rounded-[6px] bg-zinc-900 border border-zinc-800 text-white text-base focus:outline-none focus:border-[#CCFF00]" />
+        <div class="grid grid-cols-2 gap-2.5">
+          <input id="fc-in-phonetic" type="text" placeholder="Phiên âm / Nối âm" class="w-full h-11 px-3 rounded-[6px] bg-zinc-900 border border-zinc-800 text-white text-base focus:outline-none focus:border-[#CCFF00]" />
+          <input id="fc-in-deck" type="text" value="Giao tiếp" placeholder="Chủ đề" class="w-full h-11 px-3 rounded-[6px] bg-zinc-900 border border-zinc-800 text-white text-base focus:outline-none focus:border-[#CCFF00]" />
+        </div>
+        <input id="fc-in-example" type="text" placeholder="Câu ví dụ thực tế (tùy chọn)" class="w-full h-11 px-3 rounded-[6px] bg-zinc-900 border border-zinc-800 text-white text-base focus:outline-none focus:border-[#CCFF00]" />
+        <div class="flex gap-2 pt-1">
+          <button type="button" onclick="closeAddModal()" class="flex-1 h-11 rounded-[6px] bg-zinc-900 border border-zinc-800 text-zinc-300 text-[15px] font-bold">Hủy</button>
+          <button type="submit" class="flex-1 h-11 rounded-[6px] bg-[#CCFF00] text-black text-[15px] font-extrabold">Lưu thẻ</button>
+        </div>
+      </form>
+
+      <!-- Form Ý Đúc Kết Sách -->
+      <form id="form-add-bk" onsubmit="handleSaveBookNote(event)" class="hidden space-y-3">
+        <input id="bk-in-title" type="text" required placeholder="Tên cuốn sách *" class="w-full h-11 px-3 rounded-[6px] bg-zinc-900 border border-zinc-800 text-white text-base focus:outline-none focus:border-[#CCFF00]" />
+        <textarea id="bk-in-quote" rows="3" required placeholder="Nội dung ý đúc kết cốt lõi *" class="w-full p-3 rounded-[6px] bg-zinc-900 border border-zinc-800 text-white text-base focus:outline-none focus:border-[#CCFF00]"></textarea>
+        <input id="bk-in-action" type="text" placeholder="Hành động áp dụng ngay hôm nay..." class="w-full h-11 px-3 rounded-[6px] bg-zinc-900 border border-zinc-800 text-white text-base focus:outline-none focus:border-[#CCFF00]" />
+        <div class="flex gap-2 pt-1">
+          <button type="button" onclick="closeAddModal()" class="flex-1 h-11 rounded-[6px] bg-zinc-900 border border-zinc-800 text-zinc-300 text-[15px] font-bold">Hủy</button>
+          <button type="submit" class="flex-1 h-11 rounded-[6px] bg-[#CCFF00] text-black text-[15px] font-extrabold">Lưu ý sách</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    // --- IN-MEMORY DATA (Tương ứng bảng study_flashcards & study_books) ---
+    let xp = 340;
+    let holoFlipped = false;
+    let holoIdx = 0;
+    let vaultFilter = 'all';
+
+    let flashcards = [
+      { id: 'f1', deck: 'Giao tiếp', front: 'Could you give me a hand?', phonetic: '/kʊdʒu ˈɡɪmi ə hænd/', back: 'Bạn giúp tôi một tay được không?', example: 'Hey, this box is heavy. Could you give me a hand?', box: 1 },
+      { id: 'f2', deck: 'Giao tiếp', front: 'It slipped my mind', phonetic: '/ɪt slɪpt maɪ maɪnd/', back: 'Tôi lỡ quên khuấy mất', example: 'Sorry I didn’t call back, it completely slipped my mind.', box: 2 },
+      { id: 'f3', deck: 'Du lịch', front: 'How far is it on foot?', phonetic: '/haʊ fɑːrɪzɪt ɒn fʊt/', back: 'Đi bộ tới đó mất bao xa?', example: 'Excuse me, how far is the station on foot?', box: 3 },
+      { id: 'f4', deck: 'Công việc', front: 'Let’s touch base tomorrow', phonetic: '/lets tʌtʃ beɪs təˈmɒrəʊ/', back: 'Mai chúng ta trao đổi nhanh lại nhé', example: 'Let’s touch base tomorrow morning.', box: 2 }
+    ];
+
+    let bookInsights = [
+      { id: 'b1', book: 'Tâm Lý Học Về Tiền', quote: 'Sự giàu có thực sự là số tiền bạn KHÔNG tiêu, chứ không phải món đồ đắt tiền bạn trưng ra.', action: 'Đẩy mọi món muốn mua trên 200k hôm nay vào Kho đóng băng 48h.' },
+      { id: 'b2', book: 'Same As Ever', quote: 'Thay vì cố đoán 10 năm tới cái gì thay đổi, hãy tập trung vào những thứ KHÔNG BAO GIỜ thay đổi.', action: 'Duy trì 1 thói quen gốc (ngủ sớm, tập luyện, tiết kiệm) bất kể hoàn cảnh.' },
+      { id: 'b3', book: 'Tâm Lý Học Về Tiền', quote: 'Kiểm soát thời gian của chính mình là cổ tức lớn nhất mà tiền bạc mang lại.', action: 'Bảo vệ 30 phút buổi tối không mạng xã hội để phát triển bản thân.' }
+    ];
+
+    function normalizeVN(str) {
+      return (str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    }
+
+    function addXP(pts, e) {
+      xp += pts;
+      document.getElementById('xp-display').textContent = `${xp} XP`;
+      const el = document.createElement('div');
+      el.className = 'xp-float px-2.5 py-1 rounded-[6px] bg-[#CCFF00] text-black font-display text-[14px] font-bold shadow-xl';
+      el.textContent = `+${pts} XP`;
+      el.style.left = (e ? e.clientX : window.innerWidth / 2) + 'px';
+      el.style.top = (e ? e.clientY - 12 : window.innerHeight / 2) + 'px';
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 800);
+    }
+
+    function speakText(text, rate, e) {
+      if (e) e.stopPropagation();
+      if (!('speechSynthesis' in window)) return;
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'en-US'; u.rate = rate;
+      window.speechSynthesis.speak(u);
+    }
+
+    // --- TOP VIEW SWITCHER ---
+    function switchTopView(view) {
+      const isFeed = view === 'feed';
+      document.getElementById('view-feed').classList.toggle('hidden', !isFeed);
+      document.getElementById('view-vault').classList.toggle('hidden', isFeed);
+      document.getElementById('btn-mode-feed').className = isFeed
+        ? 'h-8 px-3 rounded-[6px] bg-[#CCFF00] text-black text-[13px] font-extrabold whitespace-nowrap transition-all'
+        : 'h-8 px-3 rounded-[6px] text-zinc-400 hover:text-white text-[13px] font-bold whitespace-nowrap transition-all';
+      document.getElementById('btn-mode-vault').className = !isFeed
+        ? 'h-8 px-3 rounded-[6px] bg-[#CCFF00] text-black text-[13px] font-extrabold whitespace-nowrap transition-all'
+        : 'h-8 px-3 rounded-[6px] text-zinc-400 hover:text-white text-[13px] font-bold whitespace-nowrap transition-all';
+      if (!isFeed) renderVault();
+    }
+
+    // --- REEL 1: HOLOGRAPHIC FLASHCARD ---
+    function renderHoloCard() {
+      const c = flashcards[holoIdx % flashcards.length];
+      holoFlipped = false;
+      document.getElementById('holo-front').classList.remove('hidden');
+      document.getElementById('holo-back').classList.add('hidden');
+      document.getElementById('holo-side-label').textContent = 'Mặt trước';
+      document.getElementById('r1-deck').textContent = `${c.deck} • Box ${c.box}`;
+      document.getElementById('r1-front').textContent = c.front;
+      document.getElementById('r1-phonetic').textContent = c.phonetic || '';
+      document.getElementById('r1-back').textContent = c.back;
+      document.getElementById('r1-example').textContent = c.example ? `“${c.example}”` : 'Chưa có câu ví dụ.';
+    }
+
+    function speakCurrentHolo(rate, e) {
+      speakText(flashcards[holoIdx % flashcards.length].front, rate, e);
+    }
+
+    function tiltCard(e) {
+      const card = document.getElementById('holo-card');
+      const rect = card.getBoundingClientRect();
+      const x = (e.clientX - rect.left) / rect.width;
+      const y = (e.clientY - rect.top) / rect.height;
+      card.style.transform = `perspective(900px) rotateX(${(0.5 - y) * 14}deg) rotateY(${(x - 0.5) * 14}deg)`;
+      card.style.setProperty('--mx', `${x * 100}%`);
+      card.style.setProperty('--my', `${y * 100}%`);
+    }
+
+    function resetTilt() {
+      document.getElementById('holo-card').style.transform = 'perspective(900px) rotateX(0deg) rotateY(0deg)';
+    }
+
+    function toggleHoloFlip() {
+      holoFlipped = !holoFlipped;
+      document.getElementById('holo-front').classList.toggle('hidden', holoFlipped);
+      document.getElementById('holo-back').classList.toggle('hidden', !holoFlipped);
+      document.getElementById('holo-side-label').textContent = holoFlipped ? 'Mặt sau • Nghĩa' : 'Mặt trước';
+    }
+
+    function markHoloCard(status, e) {
+      const c = flashcards[holoIdx % flashcards.length];
+      if (status === 'master') {
+        c.box = Math.min(4, c.box + 1);
+        addXP(20, e);
+      } else {
+        c.box = 1;
+      }
+      holoIdx++;
+      scrollToNextReel();
+      setTimeout(renderHoloCard, 400);
+    }
+
+    // --- REEL 2: BOOK HIGHLIGHTER ---
+    function triggerHighlighter(e) {
+      const hl = document.getElementById('book-hl');
+      const stamp = document.getElementById('book-stamp');
+      if (!hl.classList.contains('active')) {
+        hl.classList.add('active');
+        setTimeout(() => {
+          stamp.classList.remove('hidden');
+          stamp.classList.add('stamp-active');
+          addXP(25, e);
+        }, 350);
+        setTimeout(scrollToNextReel, 1200);
+      } else {
+        scrollToNextReel();
+      }
+    }
+
+    // --- REEL 3: 5-SECOND DUEL ---
+    function renderDuel() {
+      const target = flashcards[1] || flashcards[0];
+      const decoy = flashcards[3] || flashcards[0];
+      document.getElementById('duel-word').textContent = target.front;
+      const opts = [
+        { text: target.back, correct: true },
+        { text: decoy.back, correct: false }
+      ].sort(() => 0.5 - Math.random());
+
+      document.getElementById('duel-options').innerHTML = opts.map(o => `
+        <button onclick="answerDuel(${o.correct}, this, event)" class="h-16 px-4 rounded-[6px] bg-zinc-900 border-2 border-zinc-800 hover:border-[#CCFF00] text-white text-[17px] font-extrabold transition-all active:scale-95">
+          ${o.text}
+        </button>
+      `).join('');
+    }
+
+    function answerDuel(correct, btn, e) {
+      if (correct) {
+        btn.className = 'h-16 px-4 rounded-[6px] bg-[#CCFF00] border-2 border-[#CCFF00] text-black text-[17px] font-extrabold transition-all';
+        document.getElementById('duel-combo').textContent = 'COMBO x2 🔥';
+        addXP(30, e);
+        setTimeout(scrollToNextReel, 650);
+      } else {
+        btn.className = 'h-16 px-4 rounded-[6px] bg-rose-500/20 border-2 border-rose-500 text-rose-400 text-[17px] font-extrabold animate-shake';
+      }
+    }
+
+    // --- REEL 4: VOICE SHADOWING ---
+    function runVoiceShadow(e) {
+      const btn = document.getElementById('btn-reel-mic');
+      const hint = document.getElementById('reel-mic-hint');
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+      const finishPass = (score = 96) => {
+        btn.classList.remove('animate-pulse');
+        const badge = document.getElementById('voice-badge');
+        badge.classList.remove('hidden');
+        badge.innerHTML = `<span>✓ ${score}% CHUẨN BẢN XỨ</span>`;
+        hint.textContent = 'Phát âm rất tự nhiên!';
+        addXP(35, e);
+      };
+
+      if (!SR) {
+        hint.textContent = 'Đang phân tích giọng đọc...';
+        btn.classList.add('animate-pulse');
+        setTimeout(() => finishPass(96), 850);
+        return;
+      }
+
+      const rec = new SR();
+      rec.lang = 'en-US';
+      hint.textContent = 'Đang nghe bạn đọc...';
+      btn.classList.add('animate-pulse');
+      rec.onresult = () => finishPass(94);
+      rec.onerror = () => finishPass(92);
+      rec.start();
+    }
+
+    // --- VIEW B: KNOWLEDGE VAULT ---
+    function setVaultFilter(f) {
+      vaultFilter = f;
+      ['all', 'flashcard', 'book'].forEach(k => {
+        document.getElementById(`vf-${k}`).className = k === f
+          ? 'h-9 px-3.5 rounded-[6px] bg-[#CCFF00] text-black text-[13px] font-extrabold whitespace-nowrap shrink-0'
+          : 'h-9 px-3.5 rounded-[6px] bg-zinc-900 border border-zinc-800 text-zinc-400 text-[13px] font-bold whitespace-nowrap shrink-0';
+      });
+      renderVault();
+    }
+
+    function renderVault() {
+      document.getElementById('stat-fc-count').textContent = flashcards.length;
+      document.getElementById('stat-bk-count').textContent = bookInsights.length;
+
+      const q = normalizeVN(document.getElementById('vault-search').value.trim());
+      let html = '';
+
+      if (vaultFilter === 'all' || vaultFilter === 'flashcard') {
+        flashcards.filter(c => !q || normalizeVN(c.front + ' ' + c.back + ' ' + c.deck).includes(q)).forEach(c => {
+          html += `
+            <div class="p-3.5 rounded-[6px] bg-zinc-900 border border-zinc-800 flex items-center justify-between gap-3">
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2">
+                  <span class="px-1.5 py-0.5 rounded-[6px] bg-[#CCFF00]/15 text-[#CCFF00] text-[11px] font-extrabold whitespace-nowrap shrink-0">BOX ${c.box}</span>
+                  <h4 class="text-[15px] font-bold text-white truncate">${c.front}</h4>
+                </div>
+                <p class="text-[13px] text-zinc-400 truncate mt-0.5">${c.back}</p>
+              </div>
+              <button onclick="speakText('${c.front.replace(/'/g, "\\'")}', 1.0, event)" class="w-9 h-9 rounded-[6px] bg-zinc-800 text-zinc-300 hover:text-[#CCFF00] flex items-center justify-center shrink-0">
+                <i data-lucide="volume-2" class="w-4 h-4"></i>
+              </button>
+            </div>
+          `;
+        });
+      }
+
+      if (vaultFilter === 'all' || vaultFilter === 'book') {
+        bookInsights.filter(b => !q || normalizeVN(b.book + ' ' + b.quote).includes(q)).forEach(b => {
+          html += `
+            <div class="p-3.5 rounded-[6px] bg-[#F6F4EC] text-zinc-900 border border-zinc-300 space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[12px] font-extrabold uppercase tracking-wider text-zinc-500 truncate">${b.book}</span>
+                <span class="px-1.5 py-0.5 rounded-[6px] bg-zinc-900 text-[#CCFF00] text-[11px] font-bold whitespace-nowrap shrink-0">SÁCH</span>
+              </div>
+              <p class="text-[14px] font-bold leading-relaxed">“${b.quote}”</p>
+            </div>
+          `;
+        });
+      }
+
+      document.getElementById('vault-list').innerHTML = html || `<div class="p-6 text-center text-[14px] text-zinc-500">Không tìm thấy mục nào khớp.</div>`;
+      lucide.createIcons();
+    }
+
+    // --- QUICK ADD MODAL ---
+    function openAddModal() { document.getElementById('add-modal').classList.remove('hidden'); }
+    function closeAddModal() { document.getElementById('add-modal').classList.add('hidden'); }
+
+    function switchAddTab(tab) {
+      const isFc = tab === 'fc';
+      document.getElementById('form-add-fc').classList.toggle('hidden', !isFc);
+      document.getElementById('form-add-bk').classList.toggle('hidden', isFc);
+      document.getElementById('add-tab-fc').className = isFc
+        ? 'h-10 rounded-[6px] bg-[#CCFF00] text-black text-[14px] font-extrabold whitespace-nowrap'
+        : 'h-10 rounded-[6px] text-zinc-400 text-[14px] font-bold whitespace-nowrap';
+      document.getElementById('add-tab-bk').className = !isFc
+        ? 'h-10 rounded-[6px] bg-[#CCFF00] text-black text-[14px] font-extrabold whitespace-nowrap'
+        : 'h-10 rounded-[6px] text-zinc-400 text-[14px] font-bold whitespace-nowrap';
+    }
+
+    function handleSaveFlashcard(e) {
+      e.preventDefault();
+      flashcards.unshift({
+        id: 'f_' + Date.now(),
+        front: document.getElementById('fc-in-front').value.trim(),
+        back: document.getElementById('fc-in-back').value.trim(),
+        phonetic: document.getElementById('fc-in-phonetic').value.trim(),
+        deck: document.getElementById('fc-in-deck').value.trim() || 'Chung',
+        example: document.getElementById('fc-in-example').value.trim(),
+        box: 1
+      });
+      e.target.reset();
+      closeAddModal();
+      holoIdx = 0;
+      renderHoloCard();
+      renderVault();
+    }
+
+    function handleSaveBookNote(e) {
+      e.preventDefault();
+      bookInsights.unshift({
+        id: 'b_' + Date.now(),
+        book: document.getElementById('bk-in-title').value.trim(),
+        quote: document.getElementById('bk-in-quote').value.trim(),
+        action: document.getElementById('bk-in-action').value.trim() || 'Áp dụng ý này vào thực tế trong tuần.'
+      });
+      e.target.reset();
+      closeAddModal();
+      switchTopView('vault');
+    }
+
+    function scrollToNextReel() {
+      const feed = document.getElementById('view-feed');
+      feed.scrollBy({ top: feed.clientHeight, behavior: 'smooth' });
+    }
+
+    function scrollToTopReel() {
+      document.getElementById('view-feed').scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    renderHoloCard();
+    renderDuel();
+    renderVault();
+    lucide.createIcons();
+  </script>
+</body>
+</html>

@@ -12,10 +12,10 @@
     <meta name="description" content="FinFlow — Ứng dụng quản lý thu chi cá nhân bảo mật mã hóa AES-256 trên trình duyệt.">
     <title>FinFlow — Quản lý thu chi cá nhân</title>
 
-    <!-- Google Fonts: Plus Jakarta Sans -->
+    <!-- Google Fonts: Plus Jakarta Sans, Space Grotesk & JetBrains Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
 
     <!-- Tailwind CSS CDN & FinFlow Design Tokens -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -64,7 +64,7 @@
     <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
 </head>
-<body class="bg-slate-50 text-slate-900 antialiased selection:bg-emerald-100 selection:text-emerald-900">
+<body class="bg-slate-50 text-slate-900 antialiased overflow-x-hidden selection:bg-emerald-100 selection:text-emerald-900">
     <!-- ======================================================================
          Gatekeeper Authentication Root (Visible until unlocked)
          ====================================================================== -->
@@ -80,10 +80,12 @@
          ====================================================================== -->
     <div
         id="app-root"
-        class="hidden is-locked min-h-screen bg-slate-50 text-slate-900"
+        class="hidden is-locked min-h-[100dvh] w-full"
         hidden
         aria-hidden="true"
     >
+        <!-- FinFlow Independent App Container -->
+        <div id="app-container-finflow" class="min-h-[100dvh] w-full bg-slate-50 text-slate-900">
         <!-- Desktop Fixed Sidebar -->
         <aside
             class="hidden md:flex md:flex-col md:w-64 lg:w-72 md:fixed md:inset-y-0 bg-white border-r border-slate-200/80 z-30"
@@ -358,11 +360,22 @@
                 </button>
             </div>
         </nav>
+        </div>
+
+        <!-- External Life OS Apps Container (Calendar, Study Reels, Reviews) -->
+        <div id="os-external-app-root" class="hidden min-h-[100dvh] w-full"></div>
     </div>
 
     <!-- ======================================================================
-         Global Overlay Roots (Active in both Gatekeeper & App Shell)
+         Life OS App Switcher Overlay & Global Overlay Roots
          ====================================================================== -->
+    <div
+        id="os-switcher-overlay"
+        class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Life OS — Chuyển ứng dụng"
+    ></div>
     <div id="modal-root" class="relative z-50"></div>
     <div
         id="toast-root"

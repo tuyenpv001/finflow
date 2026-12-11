@@ -24,6 +24,18 @@ body {
     text-rendering: optimizeLegibility;
 }
 
+body {
+    overflow-x: hidden;
+}
+
+.font-display {
+    font-family: 'Space Grotesk', var(--ff-font-sans);
+}
+
+.font-mono-num {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 /* ==========================================================================
    Mobile Native App / PWA Ergonomics (< 768px)
    Prevents auto-zoom on input focus by enforcing minimum 16px font-size.
@@ -331,6 +343,127 @@ aside .nav-item-active {
 }
 
 /* ==========================================================================
+   Life OS Shell & Switcher Animations
+   ========================================================================== */
+@keyframes os-app-mount {
+    0% {
+        opacity: 0;
+        transform: scale(0.985);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+.animate-app-mount {
+    animation: os-app-mount 180ms var(--ff-ease-out) forwards;
+}
+
+@keyframes os-sheet-up {
+    0% {
+        opacity: 0;
+        transform: translateY(18px);
+    }
+    100% {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.animate-sheet {
+    animation: os-sheet-up 200ms var(--ff-ease-out) forwards;
+}
+
+/* ==========================================================================
+   Personal Reviews Interactive FX (Stamp, XP Float, Confetti, Roulette)
+   ========================================================================== */
+@keyframes stamp-slam {
+    0% {
+        transform: translate(-50%, -50%) scale(2.6) rotate(-18deg);
+        opacity: 0;
+    }
+    55% {
+        transform: translate(-50%, -50%) scale(0.92) rotate(-8deg);
+        opacity: 1;
+    }
+    75% {
+        transform: translate(-50%, -50%) scale(1.03) rotate(-8deg);
+        opacity: 1;
+    }
+    100% {
+        transform: translate(-50%, -50%) scale(1) rotate(-8deg);
+        opacity: 0;
+    }
+}
+
+.stamp-overlay {
+    position: fixed;
+    left: 50%;
+    top: 44%;
+    z-index: 150;
+    pointer-events: none;
+    animation: stamp-slam 0.95s var(--ff-ease-out) forwards;
+}
+
+@keyframes float-up {
+    0% {
+        transform: translate(-50%, 0) scale(0.85);
+        opacity: 1;
+    }
+    100% {
+        transform: translate(-50%, -48px) scale(1.15);
+        opacity: 0;
+    }
+}
+
+.xp-float {
+    position: fixed;
+    pointer-events: none;
+    z-index: 130;
+    animation: float-up 0.8s var(--ff-ease-out) forwards;
+}
+
+.particle {
+    position: fixed;
+    pointer-events: none;
+    z-index: 140;
+    border-radius: 2px;
+    transition: transform 0.7s var(--ff-ease-out), opacity 0.7s ease-out;
+}
+
+@keyframes card-enter {
+    0% {
+        transform: translateY(10px) scale(0.98);
+        opacity: 0;
+    }
+    100% {
+        transform: translateY(0) scale(1);
+        opacity: 1;
+    }
+}
+
+.animate-card {
+    animation: card-enter 0.25s var(--ff-ease-out) forwards;
+}
+
+@keyframes pop-bounce {
+    0% {
+        transform: scale(1);
+    }
+    45% {
+        transform: scale(1.22);
+    }
+    100% {
+        transform: scale(1);
+    }
+}
+
+.animate-bump {
+    animation: pop-bounce 0.28s ease-out;
+}
+
+/* ==========================================================================
    Accessibility: Reduced Motion
    ========================================================================== */
 @media (prefers-reduced-motion: reduce) {
@@ -343,7 +476,14 @@ aside .nav-item-active {
     .ff-toast-enter,
     .ff-toast-exit,
     .ff-shake,
-    .ff-pin-dot-pop {
+    .ff-pin-dot-pop,
+    .animate-app-mount,
+    .animate-sheet,
+    .stamp-overlay,
+    .xp-float,
+    .particle,
+    .animate-card,
+    .animate-bump {
         animation: none !important;
         transition: none !important;
     }
