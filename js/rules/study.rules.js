@@ -29,6 +29,9 @@ export const STUDY_IMPORT_TAGS = Object.freeze({
   SPEAKING_DRILL: 'speaking-drill',
 });
 
+export const STUDY_BOOK_ALL = 'ALL';
+export const STUDY_BOOK_FALLBACK = 'Khác';
+
 export const REFLEX_QUIZ_META_PREFIX = 'RQ1:';
 
 export const STUDY_JSON_IMPORT_TEMPLATE = Object.freeze({
@@ -782,8 +785,74 @@ export function buildReflexChallenge(flashcards = [], targetCard = null, seedInd
 }
 
 /**
+ * Trích xuất tên sách chuẩn hóa từ một mục học tập (Flashcard hoặc Book Highlight).
+ * Fallback về 'Khác' nếu chưa gắn sách / chủ đề.
+ * @param {Record<string, unknown>|null|undefined} item
+ * @returns {string}
+ */
+export function getStudyItemBookName(item) {
+  if (!item || typeof item !== 'object') return STUDY_BOOK_FALLBACK;
+  const bookField = typeof item.book === 'string' ? item.book : item.book?.title;
+  const candidates = [item.bookTitle, item.book_title, bookField, item.deck];
+  for (const val of candidates) {
+    if (val === null || val === undefined) continue;
+    const clean = String(val).trim().replace(/\s+/g, ' ');
+    if (clean) return clean;
+  }
+  return STUDY_BOOK_FALLBACK;
+}
+
+/**
+ * Trích xuất danh sách tên sách duy nhất (loại bỏ trùng lặp theo không phân biệt hoa thường)
+ * kèm số lượng mục của mỗi sách, giữ 'Khác' ở cuối danh sách.
+ * @param {Array<Record<string, unknown>>} [items=[]]
+ * @returns {Array<{ name: string, count: number }>}
+ */
+export function extractUniqueBooks(items = []) {
+  const list = Array.isArray(items) ? items : [];
+  const bookMap = new Map();
+
+  for (const item of list) {
+    if (!item || typeof item !== 'object' || item.isArchived) continue;
+    const name = getStudyItemBookName(item);
+    const key = name.toLowerCase();
+    const existing = bookMap.get(key);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      bookMap.set(key, { name, count: 1 });
+    }
+  }
+
+  return Array.from(bookMap.values()).sort((a, b) => {
+    const aIsFallback = a.name.toLowerCase() === STUDY_BOOK_FALLBACK.toLowerCase();
+    const bIsFallback = b.name.toLowerCase() === STUDY_BOOK_FALLBACK.toLowerCase();
+    if (aIsFallback !== bIsFallback) return aIsFallback ? 1 : -1;
+    return a.name.localeCompare(b.name, 'vi', { sensitivity: 'base' });
+  });
+}
+
+/**
+ * Lọc danh sách mục học tập (active, chưa archive) theo tên sách đang chọn hoặc 'ALL'.
+ * @param {Array<Record<string, unknown>>} [items=[]]
+ * @param {string} [selectedBook='ALL']
+ * @returns {Array<Record<string, unknown>>}
+ */
+export function filterStudyItems(items = [], selectedBook = STUDY_BOOK_ALL) {
+  const active = (Array.isArray(items) ? items : []).filter(
+    (item) => item && typeof item === 'object' && !item.isArchived
+  );
+  const selected = String(selectedBook || '').trim();
+  if (!selected || selected.toUpperCase() === STUDY_BOOK_ALL) {
+    return active;
+  }
+  const targetKey = selected.toLowerCase();
+  return active.filter((item) => getStudyItemBookName(item).toLowerCase() === targetKey);
+}
+
+/**
  * Trộn hàng đợi Learning Reels (Zero Audio): xen kẽ Flashcard 3D, Trang sách giấy, Phản xạ 5 giây.
- * Ưu tiên focusId, các thẻ đến hạn SRS, và hỗ trợ phiên ôn nhanh từ Calendar Smart Gap Filler.
+ * Ưu tiên focusId, các thẻ đến hạn SRS, và hỗ trợ lọc theo Tên Sách hoặc phiên ôn nhanh Calendar.
  *
  * @param {Array<Record<string, unknown>>} [flashcards=[]]
  * @param {Array<Record<string, unknown>>} [bookHighlights=[]]
@@ -792,7 +861,8 @@ export function buildReflexChallenge(flashcards = [], targetCard = null, seedInd
  *   mode?: string,
  *   source?: string,
  *   suggestedCards?: number,
- *   focusId?: string|null,
+ *   focusId?: string|number|null,
+ *   selectedBook?: string,
  *   maxSlides?: number
  * }} [options={}]
  * @returns {Array<Record<string, unknown>>}
@@ -800,11 +870,15 @@ export function buildReflexChallenge(flashcards = [], targetCard = null, seedInd
 export function buildLearningReelsQueue(flashcards = [], bookHighlights = [], options = {}) {
   const now = toValidDate(options.nowDate);
   const maxSlides = clamp(Math.trunc(Number(options.maxSlides) || 12), 1, 30);
-  const focusId = typeof options.focusId === 'string' && options.focusId.trim() ? options.focusId.trim() : null;
+  const focusId =
+    options.focusId !== null && options.focusId !== undefined && String(options.focusId).trim()
+      ? String(options.focusId).trim()
+      : null;
+  const selectedBook = options.selectedBook ?? STUDY_BOOK_ALL;
   const isGapFiller = options.source === 'calendar_gap_filler' || options.mode === 'flashcard';
   const targetCardsCount = clamp(Math.trunc(Number(options.suggestedCards) || 5), 1, 15);
 
-  const activeCards = (Array.isArray(flashcards) ? flashcards : []).filter((c) => c && !c.isArchived);
+  const activeCards = filterStudyItems(flashcards, selectedBook);
   const normalCards = activeCards.filter((c) => !isReflexQuizCard(c));
   const reflexQuizCards = activeCards.filter((c) => isReflexQuizCard(c) && Boolean(parseReflexQuizCard(c)));
 
@@ -824,37 +898,35 @@ export function buildLearningReelsQueue(flashcards = [], bookHighlights = [], op
   const { ordered: initialNormalCards, dueSet: dueIdSet } = orderCardsBySrs(normalCards);
   let orderedNormalCards = initialNormalCards;
   if (focusId) {
-    const focusedCard = orderedNormalCards.find((c) => c.id === focusId);
+    const focusedCard = orderedNormalCards.find((c) => String(c.id) === String(focusId));
     if (focusedCard) {
-      orderedNormalCards = [focusedCard, ...orderedNormalCards.filter((c) => c.id !== focusId)];
+      orderedNormalCards = [focusedCard, ...orderedNormalCards.filter((c) => String(c.id) !== String(focusId))];
     }
   }
 
   const { ordered: initialReflexQuizzes } = orderCardsBySrs(reflexQuizCards);
   let orderedReflexQuizzes = initialReflexQuizzes;
   if (focusId) {
-    const focusedQuiz = orderedReflexQuizzes.find((c) => c.id === focusId);
+    const focusedQuiz = orderedReflexQuizzes.find((c) => String(c.id) === String(focusId));
     if (focusedQuiz) {
-      orderedReflexQuizzes = [focusedQuiz, ...orderedReflexQuizzes.filter((c) => c.id !== focusId)];
+      orderedReflexQuizzes = [focusedQuiz, ...orderedReflexQuizzes.filter((c) => String(c.id) !== String(focusId))];
     }
   }
 
-  const activeBooks = (Array.isArray(bookHighlights) ? bookHighlights : [])
-    .filter((b) => b && !b.isArchived)
-    .sort((a, b) => {
-      if (Boolean(a.isHighlighted) !== Boolean(b.isHighlighted)) {
-        return a.isHighlighted ? 1 : -1;
-      }
-      const dueDiff = toTimestampMs(a.nextReviewAt) - toTimestampMs(b.nextReviewAt);
-      if (dueDiff !== 0) return dueDiff;
-      return toTimestampMs(b.createdAt) - toTimestampMs(a.createdAt);
-    });
+  const activeBooks = filterStudyItems(bookHighlights, selectedBook).sort((a, b) => {
+    if (Boolean(a.isHighlighted) !== Boolean(b.isHighlighted)) {
+      return a.isHighlighted ? 1 : -1;
+    }
+    const dueDiff = toTimestampMs(a.nextReviewAt) - toTimestampMs(b.nextReviewAt);
+    if (dueDiff !== 0) return dueDiff;
+    return toTimestampMs(b.createdAt) - toTimestampMs(a.createdAt);
+  });
 
   let orderedBooks = [...activeBooks];
   if (focusId) {
-    const focusedBook = orderedBooks.find((b) => b.id === focusId);
+    const focusedBook = orderedBooks.find((b) => String(b.id) === String(focusId));
     if (focusedBook) {
-      orderedBooks = [focusedBook, ...orderedBooks.filter((b) => b.id !== focusId)];
+      orderedBooks = [focusedBook, ...orderedBooks.filter((b) => String(b.id) !== String(focusId))];
     }
   }
 
@@ -936,9 +1008,9 @@ export function buildLearningReelsQueue(flashcards = [], bookHighlights = [], op
   };
 
   // Nếu có focusId là Book highlight hoặc Reflex Quiz thì ưu tiên đặt lên slide đầu tiên
-  if (focusId && orderedBooks[0]?.id === focusId) {
+  if (focusId && orderedBooks[0] && String(orderedBooks[0].id) === String(focusId)) {
     pushBookSlide();
-  } else if (focusId && orderedReflexQuizzes[0]?.id === focusId) {
+  } else if (focusId && orderedReflexQuizzes[0] && String(orderedReflexQuizzes[0].id) === String(focusId)) {
     pushReflexSlide();
   }
 
@@ -986,6 +1058,8 @@ export function buildLearningReelsQueue(flashcards = [], bookHighlights = [], op
 
   return slides;
 }
+
+export const buildReelsFeed = buildLearningReelsQueue;
 
 /**
  * Tách nội dung trang sách thành các đoạn text thuần (chưa HTML) để render highlight an toàn XSS.
@@ -1039,12 +1113,13 @@ export function splitBookQuoteForHighlight(pageContent = '', highlights = []) {
 }
 
 /**
- * Lọc dữ liệu Kho Báu (Knowledge Vault) hỗ trợ tìm kiếm tiếng Việt không dấu.
+ * Lọc dữ liệu Kho Báu (Knowledge Vault) hỗ trợ lọc theo tên sách & tìm kiếm tiếng Việt không dấu.
  * @param {{
  *   flashcards?: Array<Record<string, unknown>>,
  *   bookHighlights?: Array<Record<string, unknown>>,
  *   filter?: 'all' | 'flashcard' | 'book' | 'reflex' | 'speaking',
  *   query?: string,
+ *   selectedBook?: string,
  *   nowDate?: Date|string|number
  * }} [params={}]
  */
@@ -1053,10 +1128,11 @@ export function filterVaultItems({
   bookHighlights = [],
   filter = 'all',
   query = '',
+  selectedBook = STUDY_BOOK_ALL,
   nowDate = new Date(),
 } = {}) {
-  const activeCards = (Array.isArray(flashcards) ? flashcards : []).filter((c) => c && !c.isArchived);
-  const activeBooks = (Array.isArray(bookHighlights) ? bookHighlights : []).filter((b) => b && !b.isArchived);
+  const activeCards = filterStudyItems(flashcards, selectedBook);
+  const activeBooks = filterStudyItems(bookHighlights, selectedBook);
   const q = normalizeSearchText(query);
 
   const matchedCards =
