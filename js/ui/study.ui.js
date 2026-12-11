@@ -7,10 +7,13 @@
 import { renderOsSwitcherButton } from '../core/os-shell.js';
 import { escapeHtml, refreshIcons } from './components.ui.js';
 import {
+  STUDY_BOOK_ALL,
   STUDY_JSON_IMPORT_TEMPLATE,
   buildLearningReelsQueue,
   computeStudyProgressStats,
+  extractUniqueBooks,
   filterVaultItems,
+  getStudyItemBookName,
   isCardDueForSrs,
   isReflexQuizCard,
   isSpeakingDrillCard,
@@ -84,9 +87,13 @@ export function mountStudyApp(container, ctx = {}) {
 
   // View & filter state
   let activeView = deepLink?.view === 'vault' ? 'vault' : 'feed';
+  let selectedBook = STUDY_BOOK_ALL;
   let vaultFilter = 'all';
   let vaultSearchQuery = '';
-  let activeFocusId = typeof deepLink?.focusId === 'string' ? deepLink.focusId : null;
+  let activeFocusId =
+    deepLink?.focusId !== null && deepLink?.focusId !== undefined && String(deepLink.focusId).trim()
+      ? String(deepLink.focusId).trim()
+      : null;
 
   // Smart Gap Filler state
   const isGapFiller = deepLink?.source === 'calendar_gap_filler';
@@ -112,6 +119,24 @@ export function mountStudyApp(container, ctx = {}) {
   let importJsonText = '';
   let importPreview = null;
   let isImportingJson = false;
+
+  // Two-layer DOM shell: keep #study-modal outside #study-app-shell (outside scroll-snap & transform cards)
+  container.innerHTML = `
+    <div id="study-app-shell" class="app-container flex flex-col h-[100dvh] w-full max-w-md mx-auto overflow-hidden relative bg-[#050505] text-[#FAFAFA] md:border-x md:border-zinc-900"></div>
+    <div
+      id="study-modal"
+      class="fixed inset-0 z-50 bg-black/80 backdrop-blur-[2px] hidden items-end md:items-center justify-center p-0 md:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-hidden="true"
+      aria-label="Nạp kiến thức mới"
+    >
+      <div id="study-modal-dialog" class="animate-sheet w-full max-w-md bg-zinc-950 border border-zinc-800 rounded-t-[6px] md:rounded-[6px] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:pb-4 space-y-4 max-h-[92dvh] overflow-y-auto shadow-2xl"></div>
+    </div>
+  `;
+  const appShellEl = container.querySelector('#study-app-shell');
+  const modalEl = container.querySelector('#study-modal');
+  const modalDialogEl = container.querySelector('#study-modal-dialog');
 
   // ==========================================================================
   // Timers, Visual FX & Cleanup Helpers (ZERO AUDIO)
@@ -219,6 +244,20 @@ export function mountStudyApp(container, ctx = {}) {
     }
   }
 
+  function reconcileSelectedBook() {
+    if (!selectedBook || selectedBook === STUDY_BOOK_ALL) {
+      selectedBook = STUDY_BOOK_ALL;
+      return;
+    }
+    const books = extractUniqueBooks([...bookHighlights, ...flashcards]);
+    const match = books.find((b) => b.name.toLowerCase() === String(selectedBook).toLowerCase());
+    if (match) {
+      selectedBook = match.name;
+    } else {
+      selectedBook = STUDY_BOOK_ALL;
+    }
+  }
+
   function rebuildQueue() {
     reelsQueue = buildLearningReelsQueue(flashcards, bookHighlights, {
       nowDate: new Date(),
@@ -226,6 +265,7 @@ export function mountStudyApp(container, ctx = {}) {
       source: deepLink?.source || '',
       suggestedCards,
       focusId: activeFocusId,
+      selectedBook,
       maxSlides: 14,
     });
     flippedCardSlideIds.clear();
@@ -396,6 +436,54 @@ export function mountStudyApp(container, ctx = {}) {
     `;
   }
 
+  function renderBookFilterBar() {
+    if (isLoading || schemaMissing || loadError) return '';
+    if (flashcards.length === 0 && bookHighlights.length === 0) return '';
+
+    const books = extractUniqueBooks([...bookHighlights, ...flashcards]);
+    if (books.length === 0) return '';
+
+    const totalCount = books.reduce((sum, b) => sum + b.count, 0);
+    const activeCls =
+      'min-h-[44px] h-11 px-3 rounded-[6px] bg-[#CCFF00]/15 border border-[#CCFF00] text-[#CCFF00] text-[13px] font-extrabold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 active:scale-95 transition';
+    const inactiveCls =
+      'min-h-[44px] h-11 px-3 rounded-[6px] bg-zinc-950 border border-zinc-800 hover:border-zinc-700 text-zinc-300 text-[13px] font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 active:scale-95 transition';
+
+    const isAllActive = !selectedBook || selectedBook === STUDY_BOOK_ALL;
+    const bookPillsHtml = books
+      .map((b) => {
+        const isActive = !isAllActive && b.name.toLowerCase() === String(selectedBook).toLowerCase();
+        return `
+          <button
+            type="button"
+            data-study-select-book="${escapeHtml(b.name)}"
+            class="${isActive ? activeCls : inactiveCls}"
+          >
+            <span>${escapeHtml(b.name)}</span>
+            <span class="px-1.5 py-0.5 rounded-[4px] ${isActive ? 'bg-[#CCFF00] text-black' : 'bg-zinc-900 text-zinc-400'} text-[11px] font-extrabold tabular-nums">${b.count}</span>
+          </button>
+        `;
+      })
+      .join('');
+
+    return `
+      <div data-study-book-bar class="shrink-0 z-20 w-full bg-[#050505] border-b border-zinc-900 px-2.5 py-1.5">
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <button
+            type="button"
+            data-study-select-book="${STUDY_BOOK_ALL}"
+            class="${isAllActive ? activeCls : inactiveCls}"
+          >
+            <i data-lucide="book-open" class="w-3.5 h-3.5 shrink-0"></i>
+            <span>Tất cả sách</span>
+            <span class="px-1.5 py-0.5 rounded-[4px] ${isAllActive ? 'bg-[#CCFF00] text-black' : 'bg-zinc-900 text-zinc-400'} text-[11px] font-extrabold tabular-nums">${totalCount}</span>
+          </button>
+          ${bookPillsHtml}
+        </div>
+      </div>
+    `;
+  }
+
   function renderGapFillerStrip() {
     if (!isGapFiller) return '';
     return `
@@ -421,7 +509,7 @@ export function mountStudyApp(container, ctx = {}) {
   function renderFlashcardSlide(slide, isFirstSlide) {
     const c = slide.card;
     const isFlipped = flippedCardSlideIds.has(slide.id);
-    const isBusy = inFlightIds.has(c.id);
+    const isBusy = inFlightIds.has(String(c.id));
     const isSpeaking = isSpeakingDrillCard(c);
 
     return `
@@ -461,9 +549,22 @@ export function mountStudyApp(container, ctx = {}) {
             <span data-holo-side-label class="px-2.5 py-1 rounded-[6px] bg-zinc-900 border border-zinc-700 text-[12px] font-bold text-zinc-300 uppercase tracking-wider whitespace-nowrap shrink-0">
               ${isFlipped ? 'Mặt sau • Nghĩa' : 'Mặt trước'}
             </span>
-            <span class="px-2 py-0.5 rounded-[6px] bg-zinc-900/90 border border-zinc-800 text-[12px] font-semibold text-zinc-400 whitespace-nowrap shrink-0 tabular-nums">
-              Ôn ${c.reviewCount || 0} lần
-            </span>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span class="px-2 py-0.5 rounded-[6px] bg-zinc-900/90 border border-zinc-800 text-[12px] font-semibold text-zinc-400 whitespace-nowrap shrink-0 tabular-nums">
+                Ôn ${c.reviewCount || 0} lần
+              </span>
+              <button
+                type="button"
+                data-action="edit"
+                data-edit-type="fc"
+                data-item-id="${escapeHtml(c.id)}"
+                class="min-w-[44px] min-h-[44px] h-11 px-2.5 rounded-[6px] bg-zinc-900/90 border border-zinc-700 hover:border-[#CCFF00] text-zinc-200 hover:text-[#CCFF00] text-[12px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0 active:scale-95 transition"
+                aria-label="Sửa thẻ"
+              >
+                <i data-lucide="pencil" class="w-3.5 h-3.5 shrink-0"></i>
+                <span>Sửa</span>
+              </button>
+            </div>
           </div>
 
           <div data-holo-front class="${isFlipped ? 'hidden ' : ''}relative z-10 my-auto space-y-3">
@@ -518,7 +619,7 @@ export function mountStudyApp(container, ctx = {}) {
     const targetSegment = segments.find((s) => s.isTarget);
     const targetHighlightText = targetSegment ? targetSegment.text : b.pageContent;
     const isAlreadyHighlighted = Boolean(b.isHighlighted);
-    const isBusy = inFlightIds.has(b.id);
+    const isBusy = inFlightIds.has(String(b.id));
 
     const quoteMarkup = segments
       .map((seg) =>
@@ -537,9 +638,22 @@ export function mountStudyApp(container, ctx = {}) {
       >
         ${isFirstSlide ? renderGapFillerStrip() : ''}
 
-        <div class="flex items-center justify-between text-[13px] text-zinc-500 border-b border-zinc-300/80 pb-2.5 gap-2">
+        <div class="flex items-center justify-between text-[13px] text-zinc-500 border-b border-zinc-300/80 pb-2 gap-2">
           <span class="font-display font-bold uppercase tracking-widest text-zinc-900 whitespace-nowrap shrink-0">${slide.badgeIndex} / TRANG SÁCH</span>
-          <span class="font-semibold text-zinc-700 truncate">${escapeHtml(b.bookTitle)}</span>
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="font-semibold text-zinc-700 truncate">${escapeHtml(b.bookTitle)}</span>
+            <button
+              type="button"
+              data-action="edit"
+              data-edit-type="bk"
+              data-item-id="${escapeHtml(b.id)}"
+              class="min-w-[44px] min-h-[44px] h-11 px-2.5 rounded-[6px] bg-white/90 border border-zinc-300 hover:border-zinc-900 text-zinc-800 text-[12px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0 active:scale-95 transition"
+              aria-label="Sửa trang sách"
+            >
+              <i data-lucide="pencil" class="w-3.5 h-3.5 shrink-0"></i>
+              <span>Sửa</span>
+            </button>
+          </div>
         </div>
 
         <div class="my-auto min-h-0 space-y-4 relative py-2 overflow-y-auto no-scrollbar">
@@ -707,6 +821,30 @@ export function mountStudyApp(container, ctx = {}) {
 
   function renderFeedView(stats) {
     if (reelsQueue.length === 0) {
+      const hasAnyData = flashcards.length > 0 || bookHighlights.length > 0;
+      if (hasAnyData && selectedBook !== STUDY_BOOK_ALL) {
+        return `
+          <main class="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden p-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col items-center justify-center">
+            <div class="w-full p-6 rounded-[6px] bg-zinc-950 border border-zinc-800 text-center space-y-4">
+              <div class="w-12 h-12 rounded-[6px] bg-[#CCFF00]/15 border border-[#CCFF00]/40 text-[#CCFF00] mx-auto flex items-center justify-center">
+                <i data-lucide="book-open" class="w-6 h-6"></i>
+              </div>
+              <div class="space-y-1.5">
+                <h2 class="font-display text-lg font-bold text-white">Không có thẻ cho sách này</h2>
+                <p class="text-[14px] text-zinc-400 leading-relaxed break-words">
+                  Sách <span class="text-[#CCFF00] font-semibold">“${escapeHtml(selectedBook)}”</span> hiện chưa có mục nào phù hợp trong vòng lướt.
+                </p>
+              </div>
+              <button
+                type="button"
+                data-study-select-book="${STUDY_BOOK_ALL}"
+                class="w-full min-h-[44px] h-11 px-4 rounded-[6px] bg-[#CCFF00] hover:bg-[#d9ff33] text-black text-[14px] font-extrabold whitespace-nowrap active:scale-95 transition"
+              >Xem tất cả sách</button>
+            </div>
+          </main>
+        `;
+      }
+
       return `
         <main class="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden p-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col items-center justify-center">
           <div class="w-full p-6 rounded-[6px] bg-zinc-950 border border-zinc-800 text-center space-y-4">
@@ -766,6 +904,7 @@ export function mountStudyApp(container, ctx = {}) {
       bookHighlights,
       filter: vaultFilter,
       query: vaultSearchQuery,
+      selectedBook,
       nowDate: new Date(),
     });
 
@@ -854,8 +993,10 @@ export function mountStudyApp(container, ctx = {}) {
               >Ôn ngay</button>
               <button
                 type="button"
-                data-study-edit-fc="${escapeHtml(c.id)}"
-                class="min-w-[36px] min-h-[36px] h-9 px-2.5 rounded-[6px] bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[13px] font-semibold whitespace-nowrap shrink-0 active:scale-95 transition"
+                data-action="edit"
+                data-edit-type="fc"
+                data-item-id="${escapeHtml(c.id)}"
+                class="min-w-[44px] min-h-[44px] h-11 px-3 rounded-[6px] bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[13px] font-semibold whitespace-nowrap shrink-0 active:scale-95 transition"
               >Sửa</button>
               <button
                 type="button"
@@ -892,8 +1033,10 @@ export function mountStudyApp(container, ctx = {}) {
               >Đọc lại</button>
               <button
                 type="button"
-                data-study-edit-bk="${escapeHtml(b.id)}"
-                class="min-w-[36px] min-h-[36px] h-9 px-2.5 rounded-[6px] bg-white border border-zinc-300 text-zinc-800 text-[13px] font-semibold whitespace-nowrap shrink-0 active:scale-95 transition"
+                data-action="edit"
+                data-edit-type="bk"
+                data-item-id="${escapeHtml(b.id)}"
+                class="min-w-[44px] min-h-[44px] h-11 px-3 rounded-[6px] bg-white border border-zinc-300 text-zinc-800 text-[13px] font-semibold whitespace-nowrap shrink-0 active:scale-95 transition"
               >Sửa</button>
               <button
                 type="button"
@@ -1092,10 +1235,13 @@ export function mountStudyApp(container, ctx = {}) {
     }
   }
 
-  function renderModalMarkup() {
-    if (!modalOpen) return '';
-    const editingFc = editingFcId ? flashcards.find((f) => f.id === editingFcId) : null;
-    const editingBk = editingBkId ? bookHighlights.find((b) => b.id === editingBkId) : null;
+  function buildModalDialogMarkup() {
+    const editingFc = editingFcId
+      ? flashcards.find((f) => String(f?.id ?? '') === String(editingFcId)) || null
+      : null;
+    const editingBk = editingBkId
+      ? bookHighlights.find((b) => String(b?.id ?? '') === String(editingBkId)) || null
+      : null;
     const isEditing = Boolean(editingFc || editingBk);
 
     const tabCls = (active) =>
@@ -1103,8 +1249,11 @@ export function mountStudyApp(container, ctx = {}) {
         ? 'min-h-[44px] h-11 px-1.5 rounded-[6px] bg-[#CCFF00] text-black text-[13px] font-extrabold whitespace-nowrap min-w-0 truncate'
         : 'min-h-[44px] h-11 px-1.5 rounded-[6px] text-zinc-400 text-[13px] font-bold whitespace-nowrap min-w-0 truncate';
 
-    const existingHighlightText = editingBk?.highlights?.[0]?.text || '';
-    const fcPhoneticValue = isReflexQuizCard(editingFc) ? '' : editingFc?.phonetic || '';
+    const existingHighlightText =
+      Array.isArray(editingBk?.highlights) && editingBk.highlights[0]?.text
+        ? String(editingBk.highlights[0].text)
+        : '';
+    const fcPhoneticValue = isReflexQuizCard(editingFc) ? '' : String(editingFc?.phonetic ?? '');
 
     let modalBodyHtml = '';
     if (!isEditing && modalTab === 'import') {
@@ -1168,6 +1317,12 @@ export function mountStudyApp(container, ctx = {}) {
         </form>
       `;
     } else if (modalTab === 'fc') {
+      const defaultDeck =
+        editingFc?.deck !== undefined && editingFc?.deck !== null
+          ? String(editingFc.deck)
+          : selectedBook && selectedBook !== STUDY_BOOK_ALL
+            ? selectedBook
+            : 'Giao tiếp';
       modalBodyHtml = `
         <form id="study-form-fc" class="space-y-3">
           <div>
@@ -1177,7 +1332,7 @@ export function mountStudyApp(container, ctx = {}) {
               type="text"
               required
               maxlength="300"
-              value="${escapeHtml(editingFc?.front || '')}"
+              value="${escapeHtml(String(editingFc?.front ?? ''))}"
               placeholder="VD: Could you give me a hand?"
               class="w-full h-11 px-3 rounded-[6px] bg-zinc-900 border border-zinc-800 text-white text-base focus:outline-none focus:border-[#CCFF00]"
             />
@@ -1189,7 +1344,7 @@ export function mountStudyApp(container, ctx = {}) {
               type="text"
               required
               maxlength="500"
-              value="${escapeHtml(editingFc?.back || '')}"
+              value="${escapeHtml(String(editingFc?.back ?? ''))}"
               placeholder="VD: Bạn giúp tôi một tay được không?"
               class="w-full h-11 px-3 rounded-[6px] bg-zinc-900 border border-zinc-800 text-white text-base focus:outline-none focus:border-[#CCFF00]"
             />
@@ -1207,12 +1362,12 @@ export function mountStudyApp(container, ctx = {}) {
               />
             </div>
             <div>
-              <label class="block text-[13px] font-semibold text-zinc-400 mb-1">Chủ đề</label>
+              <label class="block text-[13px] font-semibold text-zinc-400 mb-1">Chủ đề / Sách</label>
               <input
                 name="deck"
                 type="text"
                 maxlength="80"
-                value="${escapeHtml(editingFc?.deck || 'Giao tiếp')}"
+                value="${escapeHtml(defaultDeck)}"
                 placeholder="Giao tiếp"
                 class="w-full h-11 px-3 rounded-[6px] bg-zinc-900 border border-zinc-800 text-white text-base focus:outline-none focus:border-[#CCFF00]"
               />
@@ -1224,7 +1379,7 @@ export function mountStudyApp(container, ctx = {}) {
               name="example"
               type="text"
               maxlength="600"
-              value="${escapeHtml(editingFc?.example || '')}"
+              value="${escapeHtml(String(editingFc?.example ?? ''))}"
               placeholder="VD: Hey, this box is heavy. Could you give me a hand?"
               class="w-full h-11 px-3 rounded-[6px] bg-zinc-900 border border-zinc-800 text-white text-base focus:outline-none focus:border-[#CCFF00]"
             />
@@ -1237,6 +1392,7 @@ export function mountStudyApp(container, ctx = {}) {
             >Hủy</button>
             <button
               type="submit"
+              data-study-modal-submit
               ${isSavingModal ? 'disabled' : ''}
               class="flex-1 min-h-[44px] h-11 rounded-[6px] bg-[#CCFF00] text-black text-[15px] font-extrabold whitespace-nowrap disabled:opacity-50"
             >${isSavingModal ? 'Đang lưu...' : isEditing ? 'Cập nhật' : 'Lưu thẻ'}</button>
@@ -1244,6 +1400,12 @@ export function mountStudyApp(container, ctx = {}) {
         </form>
       `;
     } else {
+      const defaultBookTitle =
+        editingBk?.bookTitle !== undefined && editingBk?.bookTitle !== null
+          ? String(editingBk.bookTitle)
+          : selectedBook && selectedBook !== STUDY_BOOK_ALL
+            ? selectedBook
+            : '';
       modalBodyHtml = `
         <form id="study-form-bk" class="space-y-3">
           <div class="grid grid-cols-2 gap-2.5">
@@ -1254,7 +1416,7 @@ export function mountStudyApp(container, ctx = {}) {
                 type="text"
                 required
                 maxlength="200"
-                value="${escapeHtml(editingBk?.bookTitle || '')}"
+                value="${escapeHtml(defaultBookTitle)}"
                 placeholder="Tâm Lý Học Về Tiền"
                 class="w-full h-11 px-3 rounded-[6px] bg-zinc-900 border border-zinc-800 text-white text-base focus:outline-none focus:border-[#CCFF00]"
               />
@@ -1265,7 +1427,7 @@ export function mountStudyApp(container, ctx = {}) {
                 name="chapterLabel"
                 type="text"
                 maxlength="160"
-                value="${escapeHtml(editingBk?.chapterLabel || 'Ý đúc kết cốt lõi')}"
+                value="${escapeHtml(String(editingBk?.chapterLabel ?? 'Ý đúc kết cốt lõi'))}"
                 placeholder="Ý đúc kết cốt lõi"
                 class="w-full h-11 px-3 rounded-[6px] bg-zinc-900 border border-zinc-800 text-white text-base focus:outline-none focus:border-[#CCFF00]"
               />
@@ -1280,7 +1442,7 @@ export function mountStudyApp(container, ctx = {}) {
               maxlength="2500"
               placeholder="Nhập đoạn trích hoặc ý đúc kết cốt lõi..."
               class="w-full p-3 rounded-[6px] bg-zinc-900 border border-zinc-800 text-white text-base focus:outline-none focus:border-[#CCFF00]"
-            >${escapeHtml(editingBk?.pageContent || '')}</textarea>
+            >${escapeHtml(String(editingBk?.pageContent ?? ''))}</textarea>
           </div>
           <div>
             <label class="block text-[13px] font-semibold text-zinc-400 mb-1">Đoạn muốn tô bút dạ quang (tùy chọn)</label>
@@ -1299,7 +1461,7 @@ export function mountStudyApp(container, ctx = {}) {
               name="actionNote"
               type="text"
               maxlength="1000"
-              value="${escapeHtml(editingBk?.actionNote || '')}"
+              value="${escapeHtml(String(editingBk?.actionNote ?? ''))}"
               placeholder="VD: Đưa món mua trên 200k vào Kho đóng băng 48h..."
               class="w-full h-11 px-3 rounded-[6px] bg-zinc-900 border border-zinc-800 text-white text-base focus:outline-none focus:border-[#CCFF00]"
             />
@@ -1312,6 +1474,7 @@ export function mountStudyApp(container, ctx = {}) {
             >Hủy</button>
             <button
               type="submit"
+              data-study-modal-submit
               ${isSavingModal ? 'disabled' : ''}
               class="flex-1 min-h-[44px] h-11 rounded-[6px] bg-[#CCFF00] text-black text-[15px] font-extrabold whitespace-nowrap disabled:opacity-50"
             >${isSavingModal ? 'Đang lưu...' : isEditing ? 'Cập nhật' : 'Lưu ý sách'}</button>
@@ -1321,44 +1484,139 @@ export function mountStudyApp(container, ctx = {}) {
     }
 
     return `
-      <div
-        id="study-modal"
-        class="fixed inset-0 z-50 bg-black/80 backdrop-blur-[2px] flex items-end md:items-center justify-center p-0 md:p-4"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Nạp kiến thức mới"
-      >
-        <div class="animate-sheet w-full max-w-md bg-zinc-950 border border-zinc-800 rounded-t-[6px] md:rounded-[6px] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:pb-4 space-y-4 max-h-[92dvh] overflow-y-auto shadow-2xl">
-          <div class="flex items-center justify-between gap-2">
-            <h3 class="text-lg font-bold text-white truncate">
-              ${isEditing ? (editingBk ? 'Chỉnh sửa ý đúc kết sách' : 'Chỉnh sửa Flashcard') : 'Nạp kiến thức mới'}
-            </h3>
-            <button
-              type="button"
-              data-study-close-modal
-              class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] text-zinc-400 hover:bg-zinc-900 flex items-center justify-center shrink-0"
-              aria-label="Đóng hộp thoại"
-            >
-              <i data-lucide="x" class="w-5 h-5"></i>
-            </button>
-          </div>
-
-          ${
-            !isEditing
-              ? `
-                <div class="grid grid-cols-3 gap-1 p-1 bg-zinc-900 rounded-[6px]">
-                  <button type="button" data-study-modal-tab="fc" class="${tabCls(modalTab === 'fc')}">Flashcard</button>
-                  <button type="button" data-study-modal-tab="bk" class="${tabCls(modalTab === 'bk')}">Trang sách</button>
-                  <button type="button" data-study-modal-tab="import" class="${tabCls(modalTab === 'import')}">Import JSON</button>
-                </div>
-              `
-              : ''
-          }
-
-          ${modalBodyHtml}
-        </div>
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="text-lg font-bold text-white truncate">
+          ${isEditing ? (editingBk ? 'Chỉnh sửa ý đúc kết sách' : 'Chỉnh sửa Flashcard') : 'Nạp kiến thức mới'}
+        </h3>
+        <button
+          type="button"
+          data-study-close-modal
+          class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] text-zinc-400 hover:bg-zinc-900 flex items-center justify-center shrink-0"
+          aria-label="Đóng hộp thoại"
+        >
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
       </div>
+
+      ${
+        !isEditing
+          ? `
+            <div class="grid grid-cols-3 gap-1 p-1 bg-zinc-900 rounded-[6px]">
+              <button type="button" data-study-modal-tab="fc" class="${tabCls(modalTab === 'fc')}">Flashcard</button>
+              <button type="button" data-study-modal-tab="bk" class="${tabCls(modalTab === 'bk')}">Trang sách</button>
+              <button type="button" data-study-modal-tab="import" class="${tabCls(modalTab === 'import')}">Import JSON</button>
+            </div>
+          `
+          : ''
+      }
+
+      ${modalBodyHtml}
     `;
+  }
+
+  function syncModalDom() {
+    if (!modalEl || !modalDialogEl || !isMounted) return;
+
+    if (!modalOpen) {
+      modalEl.classList.add('hidden');
+      modalEl.classList.remove('flex');
+      modalEl.setAttribute('aria-hidden', 'true');
+      modalDialogEl.innerHTML = '';
+      if (!isLoading && !schemaMissing && !loadError && activeView === 'feed') {
+        setupReflexObserver();
+      }
+      return;
+    }
+
+    stopReflexCountdown();
+    try {
+      modalDialogEl.innerHTML = buildModalDialogMarkup();
+      modalEl.classList.remove('hidden');
+      modalEl.classList.add('flex');
+      modalEl.setAttribute('aria-hidden', 'false');
+      refreshIcons(modalEl);
+    } catch {
+      modalOpen = false;
+      editingFcId = null;
+      editingBkId = null;
+      isSavingModal = false;
+      modalEl.classList.add('hidden');
+      modalEl.classList.remove('flex');
+      modalEl.setAttribute('aria-hidden', 'true');
+      modalDialogEl.innerHTML = '';
+      notifyToast('Không thể mở hộp thoại chỉnh sửa.', 'error');
+    }
+  }
+
+  function openAddModal(tab = 'fc') {
+    editingFcId = null;
+    editingBkId = null;
+    isSavingModal = false;
+    modalTab = tab === 'bk' ? 'bk' : tab === 'import' ? 'import' : 'fc';
+    if (modalTab === 'import' && importJsonText.trim() && !importPreview) {
+      importPreview = parseAndValidateStudyImportJson(importJsonText);
+    }
+    modalOpen = true;
+    syncModalDom();
+  }
+
+  function openEditModal(editType, rawId) {
+    try {
+      const idStr = String(rawId ?? '').trim();
+      if (!idStr) {
+        notifyToast('Không xác định được mã mục cần sửa.', 'error');
+        return;
+      }
+
+      if (editType === 'bk') {
+        const foundBk = bookHighlights.find((b) => String(b?.id ?? '') === idStr);
+        if (!foundBk) {
+          notifyToast('Không tìm thấy mục sách cần sửa.', 'error');
+          return;
+        }
+        editingBkId = String(foundBk.id);
+        editingFcId = null;
+        modalTab = 'bk';
+      } else {
+        const foundFc = flashcards.find((c) => String(c?.id ?? '') === idStr);
+        if (!foundFc) {
+          notifyToast('Không tìm thấy thẻ cần sửa.', 'error');
+          return;
+        }
+        editingFcId = String(foundFc.id);
+        editingBkId = null;
+        modalTab = 'fc';
+      }
+
+      isSavingModal = false;
+      modalOpen = true;
+      syncModalDom();
+    } catch {
+      notifyToast('Không thể mở form chỉnh sửa mục này.', 'error');
+    }
+  }
+
+  function closeModal() {
+    modalOpen = false;
+    editingFcId = null;
+    editingBkId = null;
+    isSavingModal = false;
+    syncModalDom();
+  }
+
+  function setModalSavingState(saving) {
+    isSavingModal = Boolean(saving);
+    const submitBtn = modalDialogEl?.querySelector('[data-study-modal-submit]');
+    if (!submitBtn) return;
+    submitBtn.disabled = isSavingModal;
+    const isEditing = Boolean(editingFcId || editingBkId);
+    submitBtn.textContent = isSavingModal
+      ? 'Đang lưu...'
+      : isEditing
+        ? 'Cập nhật'
+        : modalTab === 'bk'
+          ? 'Lưu ý sách'
+          : 'Lưu thẻ';
   }
 
   // ==========================================================================
@@ -1366,7 +1624,7 @@ export function mountStudyApp(container, ctx = {}) {
   // ==========================================================================
 
   function render() {
-    if (!isMounted) return;
+    if (!isMounted || !appShellEl) return;
     disconnectReflexObserver();
     const stats = getProgressStats();
 
@@ -1423,15 +1681,13 @@ export function mountStudyApp(container, ctx = {}) {
       bodyMarkup = activeView === 'vault' ? renderVaultView() : renderFeedView(stats);
     }
 
-    container.innerHTML = `
-      <div class="app-container flex flex-col h-[100dvh] w-full max-w-md mx-auto overflow-hidden relative bg-[#050505] text-[#FAFAFA] md:border-x md:border-zinc-900">
-        ${renderHeader(stats)}
-        ${bodyMarkup}
-        ${renderModalMarkup()}
-      </div>
+    appShellEl.innerHTML = `
+      ${renderHeader(stats)}
+      ${renderBookFilterBar()}
+      ${bodyMarkup}
     `;
 
-    refreshIcons(container);
+    refreshIcons(appShellEl);
     if (!isLoading && !schemaMissing && !loadError && activeView === 'feed') {
       setupReflexObserver();
     }
@@ -1469,6 +1725,7 @@ export function mountStudyApp(container, ctx = {}) {
       flashcards = Array.isArray(bundle.flashcards) ? bundle.flashcards : [];
       bookHighlights = Array.isArray(bundle.bookHighlights) ? bundle.bookHighlights : [];
       dailyLogs = Array.isArray(bundle.dailyLogs) ? bundle.dailyLogs : [];
+      reconcileSelectedBook();
       if (!keepQueue || reelsQueue.length === 0) {
         rebuildQueue();
       }
@@ -1497,12 +1754,13 @@ export function mountStudyApp(container, ctx = {}) {
   // ==========================================================================
 
   async function handleRateFlashcard(cardId, rating, btnEl) {
-    if (!cardId || inFlightIds.has(cardId)) return;
-    const card = flashcards.find((c) => c.id === cardId);
+    const idKey = String(cardId ?? '').trim();
+    if (!idKey || inFlightIds.has(idKey)) return;
+    const card = flashcards.find((c) => String(c?.id ?? '') === idKey);
     if (!card) return;
 
     const slideEl = btnEl?.closest('.study-reel-slide');
-    inFlightIds.add(cardId);
+    inFlightIds.add(idKey);
     if (btnEl) btnEl.disabled = true;
 
     try {
@@ -1512,7 +1770,7 @@ export function mountStudyApp(container, ctx = {}) {
       });
       if (!isMounted) return;
 
-      const idx = flashcards.findIndex((c) => c.id === res.card.id);
+      const idx = flashcards.findIndex((c) => String(c?.id ?? '') === String(res.card.id));
       if (idx !== -1) flashcards[idx] = res.card;
       mergeDailyLogIntoState(res.dailyLog);
 
@@ -1537,17 +1795,17 @@ export function mountStudyApp(container, ctx = {}) {
     } catch (err) {
       notifyToast(err?.message || 'Không thể lưu tiến độ thẻ.', 'error');
     } finally {
-      inFlightIds.delete(cardId);
+      inFlightIds.delete(idKey);
       if (isMounted && btnEl) btnEl.disabled = false;
     }
   }
 
   async function handleTriggerHighlighter(btnEl) {
-    const hlId = btnEl?.getAttribute('data-book-hl-id');
+    const hlId = String(btnEl?.getAttribute('data-book-hl-id') ?? '').trim();
     const hlText = btnEl?.getAttribute('data-hl-text') || '';
     if (!hlId || inFlightIds.has(hlId)) return;
 
-    const item = bookHighlights.find((b) => b.id === hlId);
+    const item = bookHighlights.find((b) => String(b?.id ?? '') === hlId);
     if (!item) return;
 
     const slideEl = btnEl.closest('.study-reel-slide');
@@ -1571,7 +1829,7 @@ export function mountStudyApp(container, ctx = {}) {
       });
       if (!isMounted) return;
 
-      const idx = bookHighlights.findIndex((b) => b.id === res.highlight.id);
+      const idx = bookHighlights.findIndex((b) => String(b?.id ?? '') === String(res.highlight.id));
       if (idx !== -1) bookHighlights[idx] = res.highlight;
       mergeDailyLogIntoState(res.dailyLog);
       updateHeaderStatsDom();
@@ -1660,6 +1918,7 @@ export function mountStudyApp(container, ctx = {}) {
       bookHighlights = bundle.bookHighlights;
       dailyLogs = bundle.dailyLogs;
       schemaMissing = bundle.schemaMissing;
+      reconcileSelectedBook();
       rebuildQueue();
       notifyToast('Đã nạp bộ mẫu 4 Flashcard & 3 Ý sách.', 'success');
     } catch (err) {
@@ -1670,8 +1929,21 @@ export function mountStudyApp(container, ctx = {}) {
     }
   }
 
+  function handleSelectBook(nextBook) {
+    selectedBook = String(nextBook || '').trim() || STUDY_BOOK_ALL;
+    activeFocusId = null;
+    reconcileSelectedBook();
+    rebuildQueue();
+    render();
+    const feed = container.querySelector('#study-view-feed');
+    if (feed) feed.scrollTop = 0;
+    const vault = container.querySelector('#study-view-vault');
+    if (vault) vault.scrollTop = 0;
+  }
+
   async function handleDeleteFlashcard(id) {
-    if (!id || inFlightIds.has(id)) return;
+    const idKey = String(id ?? '').trim();
+    if (!idKey || inFlightIds.has(idKey)) return;
     if (typeof ctx.confirmAction === 'function') {
       const ok = await ctx.confirmAction(
         'Xóa Flashcard',
@@ -1681,23 +1953,25 @@ export function mountStudyApp(container, ctx = {}) {
       if (!ok || !isMounted) return;
     }
 
-    inFlightIds.add(id);
+    inFlightIds.add(idKey);
     try {
-      await deleteFlashcard(id, getUserId());
+      await deleteFlashcard(idKey, getUserId());
       if (!isMounted) return;
-      flashcards = flashcards.filter((c) => c.id !== id);
+      flashcards = flashcards.filter((c) => String(c?.id ?? '') !== idKey);
+      reconcileSelectedBook();
       rebuildQueue();
       notifyToast('Đã xóa thẻ Flashcard.', 'success');
       render();
     } catch (err) {
       notifyToast(err?.message || 'Không thể xóa thẻ Flashcard.', 'error');
     } finally {
-      inFlightIds.delete(id);
+      inFlightIds.delete(idKey);
     }
   }
 
   async function handleDeleteBookHighlight(id) {
-    if (!id || inFlightIds.has(id)) return;
+    const idKey = String(id ?? '').trim();
+    if (!idKey || inFlightIds.has(idKey)) return;
     if (typeof ctx.confirmAction === 'function') {
       const ok = await ctx.confirmAction(
         'Xóa ý đúc kết sách',
@@ -1707,26 +1981,27 @@ export function mountStudyApp(container, ctx = {}) {
       if (!ok || !isMounted) return;
     }
 
-    inFlightIds.add(id);
+    inFlightIds.add(idKey);
     try {
-      await deleteBookHighlight(id, getUserId());
+      await deleteBookHighlight(idKey, getUserId());
       if (!isMounted) return;
-      bookHighlights = bookHighlights.filter((b) => b.id !== id);
+      bookHighlights = bookHighlights.filter((b) => String(b?.id ?? '') !== idKey);
+      reconcileSelectedBook();
       rebuildQueue();
       notifyToast('Đã xóa ý đúc kết sách.', 'success');
       render();
     } catch (err) {
       notifyToast(err?.message || 'Không thể xóa ý đúc kết sách.', 'error');
     } finally {
-      inFlightIds.delete(id);
+      inFlightIds.delete(idKey);
     }
   }
 
   async function handleFormSubmit(form) {
     if (isSavingModal) return;
     const fd = new FormData(form);
-    isSavingModal = true;
-    render();
+    const vaultScrollTop = container.querySelector('#study-view-vault')?.scrollTop || 0;
+    setModalSavingState(true);
 
     try {
       if (form.id === 'study-form-fc') {
@@ -1739,20 +2014,26 @@ export function mountStudyApp(container, ctx = {}) {
         };
 
         if (editingFcId) {
-          const existing = flashcards.find((c) => c.id === editingFcId) || {};
+          const existing = flashcards.find((c) => String(c?.id ?? '') === String(editingFcId)) || {};
           const nextPayload = isReflexQuizCard(existing)
             ? { ...existing, ...payload, phonetic: existing.phonetic }
             : { ...existing, ...payload };
           const updated = await updateFlashcard(editingFcId, nextPayload, getUserId());
           if (!isMounted) return;
-          const idx = flashcards.findIndex((c) => c.id === updated.id);
+          const idx = flashcards.findIndex((c) => String(c?.id ?? '') === String(updated.id));
           if (idx !== -1) flashcards[idx] = updated;
           notifyToast('Đã cập nhật Flashcard.', 'success');
         } else {
           const created = await createFlashcard(payload, getUserId());
           if (!isMounted) return;
           flashcards.unshift(created);
-          activeFocusId = created.id;
+          activeFocusId = String(created.id);
+          if (
+            selectedBook !== STUDY_BOOK_ALL &&
+            getStudyItemBookName(created).toLowerCase() !== String(selectedBook).toLowerCase()
+          ) {
+            selectedBook = STUDY_BOOK_ALL;
+          }
           notifyToast('Đã lưu Flashcard mới.', 'success');
         }
       } else if (form.id === 'study-form-bk') {
@@ -1765,7 +2046,7 @@ export function mountStudyApp(container, ctx = {}) {
         };
 
         if (editingBkId) {
-          const existing = bookHighlights.find((b) => b.id === editingBkId) || {};
+          const existing = bookHighlights.find((b) => String(b?.id ?? '') === String(editingBkId)) || {};
           const { highlight } = await updateBookHighlight(
             editingBkId,
             {
@@ -1778,27 +2059,35 @@ export function mountStudyApp(container, ctx = {}) {
             getUserId()
           );
           if (!isMounted) return;
-          const idx = bookHighlights.findIndex((b) => b.id === highlight.id);
+          const idx = bookHighlights.findIndex((b) => String(b?.id ?? '') === String(highlight.id));
           if (idx !== -1) bookHighlights[idx] = highlight;
           notifyToast('Đã cập nhật ý đúc kết sách.', 'success');
         } else {
           const { highlight } = await createBookHighlight(payload, getUserId());
           if (!isMounted) return;
           bookHighlights.unshift(highlight);
-          activeFocusId = highlight.id;
+          activeFocusId = String(highlight.id);
+          if (
+            selectedBook !== STUDY_BOOK_ALL &&
+            getStudyItemBookName(highlight).toLowerCase() !== String(selectedBook).toLowerCase()
+          ) {
+            selectedBook = STUDY_BOOK_ALL;
+          }
           notifyToast('Đã lưu ý đúc kết sách mới.', 'success');
         }
       }
 
-      modalOpen = false;
-      editingFcId = null;
-      editingBkId = null;
+      closeModal();
+      reconcileSelectedBook();
       rebuildQueue();
+      render();
+      if (activeView === 'vault') {
+        const vault = container.querySelector('#study-view-vault');
+        if (vault) vault.scrollTop = vaultScrollTop;
+      }
     } catch (err) {
+      if (isMounted) setModalSavingState(false);
       notifyToast(err?.message || 'Không thể lưu dữ liệu.', 'error');
-    } finally {
-      isSavingModal = false;
-      if (isMounted) render();
     }
   }
 
@@ -1831,13 +2120,20 @@ export function mountStudyApp(container, ctx = {}) {
 
       const firstFocusItem = result.insertedFlashcards[0] || result.insertedBookHighlights[0] || null;
       if (firstFocusItem?.id) {
-        activeFocusId = firstFocusItem.id;
+        activeFocusId = String(firstFocusItem.id);
       }
 
-      modalOpen = false;
+      if (selectedBook !== STUDY_BOOK_ALL) {
+        selectedBook = result.book?.title || STUDY_BOOK_ALL;
+      }
+
+      isImportingJson = false;
       importJsonText = '';
       importPreview = null;
+      closeModal();
+      reconcileSelectedBook();
       rebuildQueue();
+      render();
 
       const parts = [];
       if (result.summary.bookPagesCount > 0) parts.push(`${result.summary.bookPagesCount} trang sách`);
@@ -1847,26 +2143,41 @@ export function mountStudyApp(container, ctx = {}) {
       const summaryText = parts.length > 0 ? parts.join(', ') : `${result.summary.totalInserted} mục`;
       notifyToast(`Đã import thành công: ${summaryText}.`, 'success');
     } catch (err) {
-      notifyToast(err?.message || 'Không thể import dữ liệu JSON.', 'error');
-    } finally {
       isImportingJson = false;
-      if (isMounted) render();
+      if (isMounted) updateImportPreviewDom();
+      notifyToast(err?.message || 'Không thể import dữ liệu JSON.', 'error');
     }
   }
 
   // ==========================================================================
-  // Event Delegation (Pointer Tilt, Click, Input, Submit, Escape)
+  // Single Event Delegation (Attached Once on Mount)
   // ==========================================================================
 
   const onClick = (e) => {
     const target = e.target;
     if (!(target instanceof Element)) return;
 
+    const editBtn = target.closest('[data-action="edit"]');
+    if (editBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const editType = editBtn.getAttribute('data-edit-type') || 'fc';
+      const itemId = editBtn.getAttribute('data-item-id') || '';
+      openEditModal(editType, itemId);
+      return;
+    }
+
     if (target.id === 'study-modal' || target.closest('[data-study-close-modal]')) {
-      modalOpen = false;
-      editingFcId = null;
-      editingBkId = null;
-      render();
+      e.preventDefault();
+      e.stopPropagation();
+      closeModal();
+      return;
+    }
+
+    const selectBookBtn = target.closest('[data-study-select-book]');
+    if (selectBookBtn) {
+      e.preventDefault();
+      handleSelectBook(selectBookBtn.getAttribute('data-study-select-book') || STUDY_BOOK_ALL);
       return;
     }
 
@@ -1886,34 +2197,26 @@ export function mountStudyApp(container, ctx = {}) {
     }
 
     if (target.closest('[data-study-open-add]')) {
-      modalOpen = true;
-      modalTab = 'fc';
-      editingFcId = null;
-      editingBkId = null;
-      render();
+      e.preventDefault();
+      openAddModal('fc');
       return;
     }
 
     if (target.closest('[data-study-open-import]')) {
-      modalOpen = true;
-      modalTab = 'import';
-      editingFcId = null;
-      editingBkId = null;
-      if (importJsonText.trim() && !importPreview) {
-        importPreview = parseAndValidateStudyImportJson(importJsonText);
-      }
-      render();
+      e.preventDefault();
+      openAddModal('import');
       return;
     }
 
     const modalTabBtn = target.closest('[data-study-modal-tab]');
     if (modalTabBtn) {
+      e.preventDefault();
       const nextTab = modalTabBtn.getAttribute('data-study-modal-tab');
       modalTab = nextTab === 'bk' ? 'bk' : nextTab === 'import' ? 'import' : 'fc';
       if (modalTab === 'import' && importJsonText.trim() && !importPreview) {
         importPreview = parseAndValidateStudyImportJson(importJsonText);
       }
-      render();
+      syncModalDom();
       return;
     }
 
@@ -2016,33 +2319,18 @@ export function mountStudyApp(container, ctx = {}) {
       return;
     }
 
-    const editFcBtn = target.closest('[data-study-edit-fc]');
-    if (editFcBtn) {
-      editingFcId = editFcBtn.getAttribute('data-study-edit-fc');
-      editingBkId = null;
-      modalTab = 'fc';
-      modalOpen = true;
-      render();
-      return;
-    }
-
-    const editBkBtn = target.closest('[data-study-edit-bk]');
-    if (editBkBtn) {
-      editingBkId = editBkBtn.getAttribute('data-study-edit-bk');
-      editingFcId = null;
-      modalTab = 'bk';
-      modalOpen = true;
-      return;
-    }
-
     const delFcBtn = target.closest('[data-study-delete-fc]');
     if (delFcBtn) {
+      e.preventDefault();
+      e.stopPropagation();
       handleDeleteFlashcard(delFcBtn.getAttribute('data-study-delete-fc'));
       return;
     }
 
     const delBkBtn = target.closest('[data-study-delete-bk]');
     if (delBkBtn) {
+      e.preventDefault();
+      e.stopPropagation();
       handleDeleteBookHighlight(delBkBtn.getAttribute('data-study-delete-bk'));
     }
   };
@@ -2097,6 +2385,7 @@ export function mountStudyApp(container, ctx = {}) {
 
   const onPointerMove = (e) => {
     if (prefersReducedMotion()) return;
+    if (e.target?.closest?.('[data-action="edit"]')) return;
     const card = e.target?.closest?.('[data-study-holo-card]');
     if (!card) return;
     const rect = card.getBoundingClientRect();
@@ -2117,10 +2406,7 @@ export function mountStudyApp(container, ctx = {}) {
 
   const onKeyDown = (e) => {
     if (e.key === 'Escape' && modalOpen) {
-      modalOpen = false;
-      editingFcId = null;
-      editingBkId = null;
-      render();
+      closeModal();
     }
   };
 
