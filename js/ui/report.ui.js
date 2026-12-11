@@ -10,6 +10,7 @@ import {
   getCurrentMonthKey,
   formatMonthLabel,
 } from '../rules/format.rules.js';
+import { detectRecurringSubscriptions, aggregateMicroLeakages } from '../rules/leakage.rules.js';
 
 const FALLBACK_CHART_PALETTE = [
   '#4f46e5',
@@ -180,6 +181,82 @@ function buildWalletCashflowSummary(transactions, wallets, monthKey) {
 }
 
 /**
+ * Render the Subscription & Micro-Leakage Radar block (BR-LEAK-*).
+ * @param {Array<object>} transactions
+ * @param {boolean} hidden
+ * @returns {string}
+ */
+function renderLeakageRadarHtml(transactions, hidden) {
+  const subscriptions = detectRecurringSubscriptions(transactions, new Date());
+  const leaks = aggregateMicroLeakages(transactions, new Date());
+  const money = (amount) => escapeHtml(hidden ? '•••••••• ₫' : formatCurrencyVND(amount));
+
+  const subsHtml = subscriptions.length
+    ? subscriptions
+        .map((sub) => {
+          const overdue = sub.daysUntilNext < 0;
+          const badge = sub.isDueSoon
+            ? `<span class="inline-flex items-center shrink-0 whitespace-nowrap h-6 px-2 rounded-[6px] text-[13px] font-semibold ${
+                sub.daysUntilNext <= 2 ? 'bg-rose-50 text-rose-600' : 'bg-amber-50 text-amber-700'
+              }">${overdue ? 'Quá hạn' : sub.daysUntilNext === 0 ? 'Hôm nay' : `Còn ${sub.daysUntilNext} ngày`}</span>`
+            : `<span class="inline-flex items-center shrink-0 whitespace-nowrap h-6 px-2 rounded-[6px] text-[13px] font-medium bg-slate-100 text-slate-600">Còn ${sub.daysUntilNext} ngày</span>`;
+          const cycleLabel = sub.cycleDays <= 10 ? 'Hàng tuần' : 'Hàng tháng';
+          const [y, m, d] = sub.nextExpectedDate.split('-');
+          return `
+            <div class="p-4 rounded-[6px] border ${sub.isDueSoon ? 'border-amber-200 bg-amber-50/40' : 'border-slate-100 bg-slate-50/80'}">
+              <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                  <p class="text-base font-bold text-slate-900 truncate">${escapeHtml(sub.name)}</p>
+                  <p class="text-[13px] text-slate-500">${cycleLabel} · ${sub.count} lần ghi nhận</p>
+                </div>
+                <p class="text-base font-bold text-slate-900 tabular-nums shrink-0 whitespace-nowrap">${money(sub.avgAmount)}</p>
+              </div>
+              <div class="flex items-center justify-between gap-3 mt-2">
+                <p class="min-w-0 text-[13px] text-slate-500">Dự kiến trừ tiếp: <strong class="text-slate-700">${d}/${m}/${y}</strong></p>
+                ${badge}
+              </div>
+            </div>`;
+        })
+        .join('')
+    : `<p class="text-[15px] text-slate-500">Chưa phát hiện khoản chi định kỳ nào trong 90 ngày qua.</p>`;
+
+  const leaksHtml = leaks.length
+    ? leaks
+        .map(
+          (leak) => `
+            <div class="p-4 rounded-[6px] border border-rose-100 bg-rose-50/40">
+              <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                  <p class="text-base font-bold text-slate-900 truncate">${escapeHtml(leak.keywordLabel)}</p>
+                  <p class="text-[13px] text-slate-500">${leak.count30d} lần · TB ${money(leak.avgPerTime)}/lần</p>
+                </div>
+                <p class="text-base font-bold text-slate-900 tabular-nums shrink-0 whitespace-nowrap">${money(leak.total30d)}</p>
+              </div>
+              <p class="text-[15px] font-bold text-rose-600 mt-2">Tương đương ${money(leak.annualizedImpact)} / năm</p>
+            </div>`
+        )
+        .join('')
+    : `<p class="text-[15px] text-slate-500">Chưa có nhóm chi lặt vặt nào lặp từ 4 lần trở lên trong 30 ngày qua.</p>`;
+
+  return `
+      <section id="report-leakage-radar" class="bg-white rounded-[6px] border border-slate-200/80 p-4 shadow-sm space-y-3">
+        <div>
+          <h2 class="text-lg font-bold text-slate-900">Radar Rò Rỉ Tiền &amp; Định Kỳ</h2>
+          <p class="text-[13px] text-slate-500">Tự động quét 90 ngày giao dịch, gồm cả món lẻ trong hóa đơn tách món</p>
+        </div>
+        <div class="space-y-3">
+          <h3 class="text-[15px] font-bold text-slate-800">Chi phí định kỳ phát hiện tự động</h3>
+          ${subsHtml}
+        </div>
+        <div class="space-y-3 pt-1">
+          <h3 class="text-[15px] font-bold text-slate-800">Top Rò Rỉ Vi Mô (30 ngày qua)</h3>
+          ${leaksHtml}
+        </div>
+      </section>
+  `;
+}
+
+/**
  * Render the interactive Reports & Analytics view.
  * @param {HTMLElement} container
  * @param {object} state
@@ -276,45 +353,45 @@ export function renderReportView(container, state = {}, callbacks = {}) {
       <!-- KPI Summary Cards -->
       <section class="grid grid-cols-2 gap-3">
         <div class="bg-white rounded-[6px] border border-slate-200/80 p-4 shadow-sm">
-          <div class="flex items-center justify-between">
-            <span class="text-[13px] font-medium text-slate-500">Tổng thu tháng</span>
-            <span class="w-8 h-8 rounded-[6px] bg-emerald-50 text-emerald-600 flex items-center justify-center">
+          <div class="flex items-center justify-between gap-2">
+            <span class="min-w-0 truncate text-[13px] font-medium text-slate-500">Tổng thu tháng</span>
+            <span class="w-8 h-8 shrink-0 rounded-[6px] bg-emerald-50 text-emerald-600 flex items-center justify-center">
               <i data-lucide="arrow-down-left" class="w-4 h-4"></i>
             </span>
           </div>
-          <p class="text-base font-bold text-emerald-600 mt-2 truncate">${escapeHtml(formatMaybeHidden(metrics.monthlyIncome))}</p>
+          <p class="text-[clamp(0.875rem,4.2vw,1.125rem)] font-bold tabular-nums text-emerald-600 mt-2 whitespace-nowrap">${escapeHtml(formatMaybeHidden(metrics.monthlyIncome))}</p>
         </div>
 
         <div class="bg-white rounded-[6px] border border-slate-200/80 p-4 shadow-sm">
-          <div class="flex items-center justify-between">
-            <span class="text-[13px] font-medium text-slate-500">Tổng chi tháng</span>
-            <span class="w-8 h-8 rounded-[6px] bg-rose-50 text-rose-600 flex items-center justify-center">
+          <div class="flex items-center justify-between gap-2">
+            <span class="min-w-0 truncate text-[13px] font-medium text-slate-500">Tổng chi tháng</span>
+            <span class="w-8 h-8 shrink-0 rounded-[6px] bg-rose-50 text-rose-600 flex items-center justify-center">
               <i data-lucide="arrow-up-right" class="w-4 h-4"></i>
             </span>
           </div>
-          <p class="text-base font-bold text-rose-600 mt-2 truncate">${escapeHtml(formatMaybeHidden(metrics.monthlyExpense))}</p>
+          <p class="text-[clamp(0.875rem,4.2vw,1.125rem)] font-bold tabular-nums text-rose-600 mt-2 whitespace-nowrap">${escapeHtml(formatMaybeHidden(metrics.monthlyExpense))}</p>
         </div>
 
         <div class="bg-white rounded-[6px] border border-slate-200/80 p-4 shadow-sm">
-          <div class="flex items-center justify-between">
-            <span class="text-[13px] font-medium text-slate-500">Dòng tiền ròng</span>
-            <span class="w-8 h-8 rounded-[6px] ${netCashflow >= 0 ? 'bg-indigo-50 text-indigo-600' : 'bg-amber-50 text-amber-600'} flex items-center justify-center">
+          <div class="flex items-center justify-between gap-2">
+            <span class="min-w-0 truncate text-[13px] font-medium text-slate-500">Dòng tiền ròng</span>
+            <span class="w-8 h-8 shrink-0 rounded-[6px] ${netCashflow >= 0 ? 'bg-indigo-50 text-indigo-600' : 'bg-amber-50 text-amber-600'} flex items-center justify-center">
               <i data-lucide="scale" class="w-4 h-4"></i>
             </span>
           </div>
-          <p class="text-base font-bold ${netCashflow >= 0 ? 'text-slate-900' : 'text-rose-600'} mt-2 truncate">
+          <p class="text-[clamp(0.875rem,4.2vw,1.125rem)] font-bold tabular-nums ${netCashflow >= 0 ? 'text-slate-900' : 'text-rose-600'} mt-2 whitespace-nowrap">
             ${netCashflow > 0 && !isBalanceHidden ? '+' : ''}${escapeHtml(formatMaybeHidden(netCashflow))}
           </p>
         </div>
 
         <div class="bg-white rounded-[6px] border border-slate-200/80 p-4 shadow-sm">
-          <div class="flex items-center justify-between">
-            <span class="text-[13px] font-medium text-slate-500">Tỷ lệ tiết kiệm</span>
-            <span class="w-8 h-8 rounded-[6px] bg-sky-50 text-sky-600 flex items-center justify-center">
+          <div class="flex items-center justify-between gap-2">
+            <span class="min-w-0 truncate text-[13px] font-medium text-slate-500">Tỷ lệ tiết kiệm</span>
+            <span class="w-8 h-8 shrink-0 rounded-[6px] bg-sky-50 text-sky-600 flex items-center justify-center">
               <i data-lucide="piggy-bank" class="w-4 h-4"></i>
             </span>
           </div>
-          <p class="text-base font-bold ${savingRateValue >= 20 ? 'text-emerald-600' : savingRateValue >= 0 ? 'text-slate-900' : 'text-rose-600'} mt-2">
+          <p class="tabular-nums whitespace-nowrap text-base font-bold ${savingRateValue >= 20 ? 'text-emerald-600' : savingRateValue >= 0 ? 'text-slate-900' : 'text-rose-600'} mt-2">
             ${escapeHtml(`${savingRateValue.toFixed(1)}%`)}
           </p>
         </div>
@@ -331,7 +408,7 @@ export function renderReportView(container, state = {}, callbacks = {}) {
             <button
               type="button"
               data-report-type="${TRANSACTION_TYPES.EXPENSE}"
-              class="min-h-[44px] h-11 px-3.5 py-2 rounded-[6px] text-[15px] font-semibold active:scale-95 transition ${
+              class="whitespace-nowrap min-h-[44px] h-11 px-3.5 py-2 rounded-[6px] text-[15px] font-semibold active:scale-95 transition ${
                 isExpenseTab ? 'bg-white text-rose-600 shadow-sm' : 'text-slate-600 hover:text-slate-900'
               }"
             >
@@ -340,7 +417,7 @@ export function renderReportView(container, state = {}, callbacks = {}) {
             <button
               type="button"
               data-report-type="${TRANSACTION_TYPES.INCOME}"
-              class="min-h-[44px] h-11 px-3.5 py-2 rounded-[6px] text-[15px] font-semibold active:scale-95 transition ${
+              class="whitespace-nowrap min-h-[44px] h-11 px-3.5 py-2 rounded-[6px] text-[15px] font-semibold active:scale-95 transition ${
                 !isExpenseTab ? 'bg-white text-emerald-600 shadow-sm' : 'text-slate-600 hover:text-slate-900'
               }"
             >
@@ -375,7 +452,7 @@ export function renderReportView(container, state = {}, callbacks = {}) {
                 <span class="text-[13px] font-medium text-slate-400 uppercase tracking-wider">
                   ${isExpenseTab ? 'Tổng chi' : 'Tổng thu'}
                 </span>
-                <span class="text-base font-bold text-slate-900 mt-0.5 leading-tight">
+                <span class="text-base font-bold tabular-nums whitespace-nowrap text-slate-900 mt-0.5 leading-tight">
                   ${escapeHtml(formatMaybeHidden(breakdownTotal))}
                 </span>
               </div>
@@ -402,7 +479,7 @@ export function renderReportView(container, state = {}, callbacks = {}) {
                           </div>
                         </div>
                         <div class="text-right shrink-0">
-                          <p class="text-base font-bold text-slate-900 tabular-nums">${escapeHtml(formatMaybeHidden(amount))}</p>
+                          <p class="text-base font-bold text-slate-900 tabular-nums whitespace-nowrap">${escapeHtml(formatMaybeHidden(amount))}</p>
                           <p class="text-[13px] font-medium text-slate-500">${pct.toFixed(1)}%</p>
                         </div>
                       </div>
@@ -423,8 +500,8 @@ export function renderReportView(container, state = {}, callbacks = {}) {
 
       <!-- 6-Month Cashflow Trend Chart -->
       <section class="bg-white rounded-[6px] border border-slate-200/80 p-4 shadow-sm">
-        <div class="flex items-center justify-between mb-3">
-          <div>
+        <div class="flex items-center justify-between gap-3 mb-3">
+          <div class="min-w-0">
             <h2 class="text-lg font-bold text-slate-900">Xu hướng thu chi 6 tháng</h2>
             <p class="text-[13px] text-slate-500">So sánh dòng tiền qua các tháng gần đây</p>
           </div>
@@ -442,11 +519,14 @@ export function renderReportView(container, state = {}, callbacks = {}) {
         </div>
       </section>
 
+      <!-- Subscription & Micro-Leakage Radar (BR-LEAK-*) -->
+      ${renderLeakageRadarHtml(transactions, isBalanceHidden)}
+
       <!-- Wallet Cashflow Summary -->
       <section class="bg-white rounded-[6px] border border-slate-200/80 p-4 shadow-sm">
-        <div class="flex items-center justify-between mb-3">
-          <h2 class="text-lg font-bold text-slate-900">Dòng tiền theo ví (${escapeHtml(formatShortMonthTick(activeMonth))})</h2>
-          <span class="text-[13px] text-slate-500">${walletFlows.length} ví</span>
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <h2 class="min-w-0 truncate text-lg font-bold text-slate-900">Dòng tiền theo ví (${escapeHtml(formatShortMonthTick(activeMonth))})</h2>
+          <span class="shrink-0 whitespace-nowrap text-[13px] text-slate-500">${walletFlows.length} ví</span>
         </div>
         <div class="space-y-3">
           ${walletFlows
@@ -466,12 +546,13 @@ export function renderReportView(container, state = {}, callbacks = {}) {
                     </div>
                   </div>
                   <div class="text-right shrink-0">
-                    <p class="text-base font-bold tabular-nums ${net >= 0 ? 'text-emerald-600' : 'text-rose-600'}">
+                    <p class="text-base font-bold tabular-nums whitespace-nowrap ${net >= 0 ? 'text-emerald-600' : 'text-rose-600'}">
                       ${net > 0 && !isBalanceHidden ? '+' : ''}${escapeHtml(formatMaybeHidden(net))}
                     </p>
-                    <p class="text-[13px] text-slate-500">
-                      Thu ${escapeHtml(isBalanceHidden ? '•••' : formatCurrencyVND(income))} · Chi ${escapeHtml(isBalanceHidden ? '•••' : formatCurrencyVND(expense))}
+                    <p class="text-[13px] text-slate-500 whitespace-nowrap">
+                      Thu ${escapeHtml(isBalanceHidden ? '•••' : formatCurrencyVND(income))}
                     </p>
+                    <p class="text-[13px] text-slate-500 whitespace-nowrap">Chi ${escapeHtml(isBalanceHidden ? '•••' : formatCurrencyVND(expense))}</p>
                   </div>
                 </div>
               `;

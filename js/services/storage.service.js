@@ -1,12 +1,13 @@
 /**
  * FinFlow — Supabase Relational Persistence & Legacy LocalStorage Migration Service.
- * Kết nối trực tiếp tới 9 bảng PostgreSQL lõi trên Supabase kèm ánh xạ chuẩn 2 chiều
+ * Kết nối trực tiếp tới 10 bảng PostgreSQL trên Supabase kèm ánh xạ chuẩn 2 chiều
  * `snake_case` (DB) <-> `camelCase` (App State).
  */
 
 import { supabase, isSupabaseConfigured } from '../config/supabase.config.js';
 import { DEFAULT_WALLETS, DEFAULT_CATEGORIES } from '../rules/finance.rules.js';
 import { DEFAULT_PURPOSES, PURPOSE_STATUSES } from '../rules/purpose.rules.js';
+import { PSYCHOLOGY_DEFAULTS, COOLING_STATUSES } from '../rules/psychology.rules.js';
 
 export const TABLES = Object.freeze({
     USER_PROFILES: 'user_profiles',
@@ -18,6 +19,7 @@ export const TABLES = Object.freeze({
     PURPOSE_SUB_CATEGORIES: 'purpose_sub_categories',
     TRANSACTIONS: 'transactions',
     TRANSACTION_ITEMS: 'transaction_items',
+    COOLING_VAULT: 'cooling_vault',
 });
 
 export const STORAGE_KEYS = Object.freeze({
@@ -128,6 +130,40 @@ function assertSupabaseResult(result, contextLabel) {
     return result?.data;
 }
 
+function isMissingTableError(error, tableName = '') {
+    if (!error) return false;
+    const code = String(error.code || '').toUpperCase();
+    if (code === '42P01' || code === 'PGRST205') {
+        return true;
+    }
+    const msg = String(error.message || '');
+    if (tableName && msg.toLowerCase().includes(tableName.toLowerCase())) {
+        return /does not exist|could not find the table|relation/i.test(msg);
+    }
+    return /could not find the table|relation .* does not exist/i.test(msg);
+}
+
+function normalizePositiveHourlyWage(value) {
+    const num = toFiniteNumber(value, 0);
+    return num > 0 ? Math.round(num) : PSYCHOLOGY_DEFAULTS.DEFAULT_HOURLY_WAGE;
+}
+
+function normalizeIsoTimestamp(value, fallbackIso) {
+    if (value instanceof Date && Number.isFinite(value.getTime())) {
+        return value.toISOString();
+    }
+    if (typeof value === 'number' && Number.isFinite(value)) {
+        return new Date(value).toISOString();
+    }
+    if (typeof value === 'string' && value.trim()) {
+        const parsed = new Date(value.trim());
+        if (Number.isFinite(parsed.getTime())) {
+            return parsed.toISOString();
+        }
+    }
+    return fallbackIso;
+}
+
 // ============================================================================
 // Bidirectional Mappers: snake_case (PostgreSQL) <-> camelCase (App State)
 // ============================================================================
@@ -141,6 +177,7 @@ export function mapUserProfileFromDb(row) {
         themeMode: row.theme_mode ?? 'light',
         currencyCode: row.currency_code ?? 'VND',
         hideBalances: Boolean(row.hide_balances),
+        hourlyWage: normalizePositiveHourlyWage(row.hourly_wage),
         createdAt: row.created_at ?? null,
         updatedAt: row.updated_at ?? null,
     };
@@ -159,6 +196,7 @@ export function mapUserProfileToDb(profile = {}, userId = null) {
                 ? (profile.currencyCode ?? profile.currency).trim()
                 : 'VND',
         hide_balances: Boolean(profile.hideBalances ?? profile.isBalanceHidden),
+        hourly_wage: normalizePositiveHourlyWage(profile.hourlyWage ?? profile.hourly_wage),
     };
     if (id) payload.id = id;
     return payload;
@@ -449,6 +487,45 @@ export function mapTransactionItemToDb(item = {}, transactionId = null, userId =
     return payload;
 }
 
+/** 10. cooling_vault */
+export function mapCoolingVaultItemFromDb(row) {
+    if (!row || typeof row !== 'object') return null;
+    const validStatuses = Object.values(COOLING_STATUSES);
+    const status = validStatuses.includes(row.status) ? row.status : COOLING_STATUSES.FROZEN;
+    const note = row.note ?? '';
+    return {
+        id: row.id,
+        userId: row.user_id,
+        itemName: row.item_name ?? '',
+        amount: toFiniteNumber(row.amount, 0),
+        categoryId: row.category_id ?? null,
+        note,
+        reason: note,
+        status,
+        unlockAt: row.unlock_at ?? null,
+        createdAt: row.created_at ?? null,
+        updatedAt: row.updated_at ?? null,
+    };
+}
+
+export function mapCoolingVaultItemToDb(item = {}, userId = null) {
+    const validStatuses = Object.values(COOLING_STATUSES);
+    const status = validStatuses.includes(item.status) ? item.status : COOLING_STATUSES.FROZEN;
+    const defaultUnlockIso = new Date(Date.now() + PSYCHOLOGY_DEFAULTS.COOLING_DURATION_MS).toISOString();
+    const rawCatId = item.categoryId ?? item.category_id;
+    const payload = {
+        item_name: cleanText(item.itemName ?? item.item_name ?? item.name, 120) || 'Món đồ cần suy nghĩ',
+        amount: Math.max(0.01, toFiniteNumber(item.amount, 0)),
+        category_id: isUuid(rawCatId) ? rawCatId.trim() : null,
+        note: cleanText(item.note ?? item.reason ?? '', 500),
+        status,
+        unlock_at: normalizeIsoTimestamp(item.unlockAt ?? item.unlock_at, defaultUnlockIso),
+    };
+    if (userId || item.userId) payload.user_id = userId || item.userId;
+    if (isUuid(item.id)) payload.id = item.id.trim();
+    return payload;
+}
+
 // ============================================================================
 // Supabase Auth Session & Profile Helpers
 // ============================================================================
@@ -510,6 +587,7 @@ export async function ensureUserProfile(user, defaults = {}) {
             themeMode: defaults.themeMode || 'light',
             currencyCode: defaults.currencyCode || 'VND',
             hideBalances: Boolean(defaults.hideBalances),
+            hourlyWage: defaults.hourlyWage ?? PSYCHOLOGY_DEFAULTS.DEFAULT_HOURLY_WAGE,
         },
         uid
     );
@@ -538,12 +616,20 @@ export async function updateUserProfile(updates = {}, userId = null) {
     return mapUserProfileFromDb(row);
 }
 
+export async function updateHourlyWage(hourlyWage, userId = null) {
+    const numericWage = toFiniteNumber(hourlyWage, 0);
+    if (numericWage <= 0) {
+        throw new Error('Mức thu nhập theo giờ phải lớn hơn 0.');
+    }
+    return updateUserProfile({ hourlyWage: Math.round(numericWage) }, userId);
+}
+
 // ============================================================================
-// Concurrent Full State Hydration (`Promise.all` across 9 tables)
+// Concurrent Full State Hydration (`Promise.all` across 10 tables)
 // ============================================================================
 
 /**
- * Tải đồng bộ toàn bộ dữ liệu tài chính của người dùng từ 9 bảng PostgreSQL bằng `Promise.all`.
+ * Tải đồng bộ toàn bộ dữ liệu tài chính của người dùng từ 10 bảng PostgreSQL bằng `Promise.all`.
  * @param {string | null} [userId=null]
  */
 export async function loadAllUserData(userId = null) {
@@ -560,6 +646,7 @@ export async function loadAllUserData(userId = null) {
         subCategoriesRes,
         transactionsRes,
         itemsRes,
+        coolingVaultRes,
     ] = await Promise.all([
         client.from(TABLES.USER_PROFILES).select('*').eq('id', uid).maybeSingle(),
         client
@@ -607,6 +694,11 @@ export async function loadAllUserData(userId = null) {
             .eq('user_id', uid)
             .order('sort_order', { ascending: true })
             .order('created_at', { ascending: true }),
+        client
+            .from(TABLES.COOLING_VAULT)
+            .select('*')
+            .eq('user_id', uid)
+            .order('created_at', { ascending: false }),
     ]);
 
     const rawProfile = assertSupabaseResult(profileRes, 'Lỗi tải user_profiles');
@@ -619,6 +711,17 @@ export async function loadAllUserData(userId = null) {
     const rawTransactions = assertSupabaseResult(transactionsRes, 'Lỗi tải transactions') || [];
     const rawItems = assertSupabaseResult(itemsRes, 'Lỗi tải transaction_items') || [];
 
+    let rawCoolingVault = [];
+    if (coolingVaultRes?.error) {
+        if (isMissingTableError(coolingVaultRes.error, TABLES.COOLING_VAULT)) {
+            console.warn('[FinFlow] Bảng cooling_vault chưa được tạo trên Supabase. Sử dụng danh sách rỗng.');
+        } else {
+            assertSupabaseResult(coolingVaultRes, 'Lỗi tải cooling_vault');
+        }
+    } else {
+        rawCoolingVault = coolingVaultRes?.data || [];
+    }
+
     const profile = rawProfile ? mapUserProfileFromDb(rawProfile) : null;
     const wallets = rawWallets.map(mapWalletFromDb);
     const categories = rawCategories.map(mapCategoryFromDb);
@@ -626,6 +729,7 @@ export async function loadAllUserData(userId = null) {
     const savingGoals = rawGoals.map(mapSavingGoalFromDb);
     const purposeSubCategories = rawSubCategories.map(mapPurposeSubCategoryFromDb);
     const transactionItems = rawItems.map(mapTransactionItemFromDb);
+    const coolingVault = rawCoolingVault.map(mapCoolingVaultItemFromDb);
 
     const subCatsByPurpose = new Map();
     for (const sc of purposeSubCategories) {
@@ -656,6 +760,7 @@ export async function loadAllUserData(userId = null) {
         isBalanceHidden: Boolean(profile?.hideBalances),
         fullName: profile?.fullName || '',
         displayName: profile?.fullName || '',
+        hourlyWage: profile?.hourlyWage ?? PSYCHOLOGY_DEFAULTS.DEFAULT_HOURLY_WAGE,
     };
 
     return {
@@ -670,6 +775,7 @@ export async function loadAllUserData(userId = null) {
         purposeSubCategories,
         transactions,
         transactionItems,
+        coolingVault,
     };
 }
 
@@ -1287,11 +1393,15 @@ export async function createTransaction(tx, userId = null) {
 
     const rawItems = Array.isArray(tx?.lineItems) ? tx.lineItems : [];
     let createdItems = [];
-    if (rawItems.length > 0 && createdTx.purpose_id) {
+    if (rawItems.length > 0) {
         const itemPayloads = rawItems.map((item, idx) => {
             const mapped = mapTransactionItemToDb(item, createdTx.id, uid, idx + 1);
-            if (!mapped.purpose_sub_category_id) {
-                mapped.purpose_sub_category_id = createdTx.purpose_sub_category_id || null;
+            if (createdTx.purpose_id) {
+                if (!mapped.purpose_sub_category_id) {
+                    mapped.purpose_sub_category_id = createdTx.purpose_sub_category_id || null;
+                }
+            } else {
+                mapped.purpose_sub_category_id = null;
             }
             return mapped;
         });
@@ -1348,12 +1458,16 @@ export async function updateTransaction(txId, tx, userId = null) {
     let updatedTx = assertSupabaseResult(txRes, 'Không thể cập nhật giao dịch');
 
     let finalItems = [];
-    if (hasLineItemsUpdate && tx.lineItems.length > 0 && updatedTx.purpose_id) {
+    if (hasLineItemsUpdate && tx.lineItems.length > 0) {
         const itemPayloads = tx.lineItems.map((item, idx) => {
             const mapped = mapTransactionItemToDb(item, txId, uid, idx + 1);
             delete mapped.id;
-            if (!mapped.purpose_sub_category_id) {
-                mapped.purpose_sub_category_id = updatedTx.purpose_sub_category_id || null;
+            if (updatedTx.purpose_id) {
+                if (!mapped.purpose_sub_category_id) {
+                    mapped.purpose_sub_category_id = updatedTx.purpose_sub_category_id || null;
+                }
+            } else {
+                mapped.purpose_sub_category_id = null;
             }
             return mapped;
         });
@@ -1396,6 +1510,160 @@ export async function deleteTransaction(txId, userId = null) {
         .eq('id', txId)
         .eq('user_id', uid);
     assertSupabaseResult(res, 'Không thể xóa giao dịch');
+    return true;
+}
+
+// ============================================================================
+// CRUD: Cooling Vault (48h Impulse Freeze)
+// ============================================================================
+
+export async function getCoolingVaultItems(userId = null) {
+    const client = requireSupabase();
+    const uid = await resolveUserId(userId);
+    const res = await client
+        .from(TABLES.COOLING_VAULT)
+        .select('*')
+        .eq('user_id', uid)
+        .order('created_at', { ascending: false });
+    return (assertSupabaseResult(res, 'Lỗi tải kho đóng băng 48 giờ') || []).map(
+        mapCoolingVaultItemFromDb
+    );
+}
+
+export async function createCoolingVaultItem(item = {}, userId = null) {
+    const client = requireSupabase();
+    const uid = await resolveUserId(userId);
+
+    const itemName = cleanText(item?.itemName ?? item?.item_name ?? item?.name, 120);
+    if (!itemName) {
+        throw new Error('Vui lòng nhập tên món đồ cần đóng băng.');
+    }
+
+    const amount = toFiniteNumber(item?.amount, 0);
+    if (amount <= 0) {
+        throw new Error('Số tiền đóng băng phải lớn hơn 0.');
+    }
+
+    const rawCatId = item?.categoryId ?? item?.category_id;
+    let resolvedCategoryId = null;
+    if (typeof rawCatId === 'string' && rawCatId.trim()) {
+        resolvedCategoryId = isUuid(rawCatId)
+            ? rawCatId.trim()
+            : await resolveCategoryUuid(client, uid, rawCatId.trim(), 'expense');
+    }
+
+    const payload = mapCoolingVaultItemToDb(
+        {
+            ...item,
+            itemName,
+            amount,
+            categoryId: resolvedCategoryId,
+            status: COOLING_STATUSES.FROZEN,
+        },
+        uid
+    );
+    delete payload.id;
+
+    const res = await client.from(TABLES.COOLING_VAULT).insert(payload).select('*').single();
+    return mapCoolingVaultItemFromDb(assertSupabaseResult(res, 'Không thể thêm vào kho đóng băng 48 giờ'));
+}
+
+export async function updateCoolingVaultItem(itemId, updates = {}, userId = null) {
+    const client = requireSupabase();
+    const uid = await resolveUserId(userId);
+    const payload = {};
+
+    const rawName = updates?.itemName ?? updates?.item_name ?? updates?.name;
+    if (rawName !== undefined) {
+        const cleanedName = cleanText(rawName, 120);
+        if (!cleanedName) {
+            throw new Error('Tên món đồ không được để trống.');
+        }
+        payload.item_name = cleanedName;
+    }
+
+    if (updates?.amount !== undefined) {
+        const numericAmount = toFiniteNumber(updates.amount, 0);
+        if (numericAmount <= 0) {
+            throw new Error('Số tiền đóng băng phải lớn hơn 0.');
+        }
+        payload.amount = numericAmount;
+    }
+
+    const rawCatId = updates?.categoryId ?? updates?.category_id;
+    if (rawCatId !== undefined) {
+        if (typeof rawCatId === 'string' && rawCatId.trim()) {
+            payload.category_id = isUuid(rawCatId)
+                ? rawCatId.trim()
+                : await resolveCategoryUuid(client, uid, rawCatId.trim(), 'expense');
+        } else {
+            payload.category_id = null;
+        }
+    }
+
+    const rawNote = updates?.note ?? updates?.reason;
+    if (rawNote !== undefined) {
+        payload.note = cleanText(rawNote, 500);
+    }
+
+    if (updates?.status !== undefined) {
+        if (!Object.values(COOLING_STATUSES).includes(updates.status)) {
+            throw new Error('Trạng thái kho đóng băng không hợp lệ.');
+        }
+        payload.status = updates.status;
+    }
+
+    const rawUnlockAt = updates?.unlockAt ?? updates?.unlock_at;
+    if (rawUnlockAt !== undefined) {
+        const normalizedUnlock = normalizeIsoTimestamp(rawUnlockAt, '');
+        if (!normalizedUnlock) {
+            throw new Error('Thời điểm mở khóa không hợp lệ.');
+        }
+        payload.unlock_at = normalizedUnlock;
+    }
+
+    if (Object.keys(payload).length === 0) {
+        throw new Error('Không có thông tin thay đổi để cập nhật.');
+    }
+
+    const res = await client
+        .from(TABLES.COOLING_VAULT)
+        .update(payload)
+        .eq('id', itemId)
+        .eq('user_id', uid)
+        .select('*')
+        .single();
+    return mapCoolingVaultItemFromDb(assertSupabaseResult(res, 'Không thể cập nhật mục trong kho đóng băng'));
+}
+
+export async function updateCoolingVaultStatus(itemId, status, userId = null) {
+    const client = requireSupabase();
+    const uid = await resolveUserId(userId);
+    if (!Object.values(COOLING_STATUSES).includes(status)) {
+        throw new Error('Trạng thái kho đóng băng không hợp lệ.');
+    }
+
+    const res = await client
+        .from(TABLES.COOLING_VAULT)
+        .update({ status })
+        .eq('id', itemId)
+        .eq('user_id', uid)
+        .select('*')
+        .single();
+    return mapCoolingVaultItemFromDb(
+        assertSupabaseResult(res, 'Không thể cập nhật trạng thái kho đóng băng')
+    );
+}
+
+export async function deleteCoolingVaultItem(itemId, userId = null) {
+    const client = requireSupabase();
+    const uid = await resolveUserId(userId);
+    const res = await client
+        .from(TABLES.COOLING_VAULT)
+        .delete()
+        .eq('id', itemId)
+        .eq('user_id', uid);
+    assertSupabaseResult(res, 'Không thể xóa mục khỏi kho đóng băng');
     return true;
 }
 

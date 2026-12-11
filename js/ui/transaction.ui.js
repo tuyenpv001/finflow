@@ -15,6 +15,12 @@ import {
   validateTransactionLineItems,
 } from '../rules/purpose.rules.js';
 
+import { findItemPriceHistory } from '../rules/price.rules.js';
+import {
+  calculateLaborHoursEquivalent,
+  PSYCHOLOGY_DEFAULTS,
+} from '../rules/psychology.rules.js';
+
 const MODAL_ID = 'finflow-tx-modal';
 const AMOUNT_PRESETS = [
   { label: '50k', value: 50000 },
@@ -198,14 +204,18 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
     extractInitialId(editingTx?.walletId ?? editingTx?.wallet) ||
     wallets[0]?.id ||
     '';
+  const prefillAmount = !isEdit ? Number(options?.defaultAmount) || 0 : 0;
   const initialAmount =
     typeof editingTx?.amount === 'number'
       ? editingTx.amount
-      : parseRawCurrencyInput(editingTx?.amount || '');
+      : prefillAmount > 0
+        ? prefillAmount
+        : parseRawCurrencyInput(editingTx?.amount || '');
   const initialDate = editingTx?.date
     ? String(editingTx.date).slice(0, 10)
     : getLocalDateISO(0);
-  const initialNote = editingTx?.note || '';
+  const initialNote =
+    editingTx?.note || (!isEdit && typeof options?.defaultNote === 'string' ? options.defaultNote : '');
 
   const initialRawLineItems =
     initialPurpose && Array.isArray(editingTx?.lineItems) && editingTx.lineItems.length > 0
@@ -292,9 +302,9 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
         <!-- Purpose Selector (Optional) -->
         <div class="space-y-2">
           <div class="flex items-center justify-between gap-2">
-            <span class="inline-flex items-center gap-1.5 text-[15px] font-semibold text-slate-700">
+            <span class="inline-flex items-center gap-1.5 min-w-0 text-[15px] font-semibold text-slate-700">
               <i data-lucide="sparkles" class="w-4 h-4 text-indigo-500"></i>
-              <span>Mục đích riêng (Tùy chọn)</span>
+              <span class="truncate">Mục đích riêng (Tùy chọn)</span>
             </span>
             <p id="tx-error-purpose" class="hidden text-[13px] font-medium text-rose-600"></p>
           </div>
@@ -333,7 +343,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
             </label>
             <span
               id="tx-amount-auto-badge"
-              class="hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] bg-indigo-50 text-indigo-700 text-[13px] font-semibold"
+              class="hidden inline-flex shrink-0 whitespace-nowrap items-center gap-1 px-2 py-0.5 rounded-[6px] bg-indigo-50 text-indigo-700 text-[13px] font-semibold"
             >
               <i data-lucide="calculator" class="w-3.5 h-3.5"></i>
               <span>Tự động từ món</span>
@@ -347,11 +357,15 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
               autocomplete="off"
               placeholder="0"
               value="${initialAmount > 0 ? escapeHtml(formatCurrencyVND(initialAmount, false)) : ''}"
-              class="w-full pr-10 pl-4 py-3.5 rounded-[6px] bg-slate-50 border border-slate-200 text-2xl font-bold tabular-nums text-slate-900 placeholder:text-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition"
+              class="w-full min-w-0 pr-12 pl-4 py-3.5 rounded-[6px] bg-slate-50 border border-slate-200 text-2xl font-bold tabular-nums text-slate-900 placeholder:text-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition"
             />
             <span class="absolute right-4 top-1/2 -translate-y-1/2 text-lg font-bold text-slate-400 pointer-events-none">₫</span>
           </div>
           <p id="tx-error-amount" class="hidden text-[13px] font-medium text-rose-600"></p>
+          <div
+            id="tx-labor-hours-label"
+            class="hidden rounded-[6px] border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] font-medium text-amber-800"
+          ></div>
 
           <!-- Quick Presets -->
           <div class="flex items-center gap-2 overflow-x-auto snap-x no-scrollbar pt-0.5" id="tx-amount-presets">
@@ -360,7 +374,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
                 <button
                   type="button"
                   data-preset-amount="${preset.value}"
-                  class="shrink-0 snap-start min-h-[44px] h-11 px-3.5 py-2 rounded-[6px] bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 active:scale-95 text-[15px] font-semibold text-slate-700 transition"
+                  class="shrink-0 whitespace-nowrap snap-start min-h-[44px] h-11 px-3.5 py-2 rounded-[6px] bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 active:scale-95 text-[15px] font-semibold text-slate-700 transition"
                 >
                   ${escapeHtml(preset.label)}
                 </button>
@@ -375,10 +389,10 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
             <button
               type="button"
               id="tx-itemized-toggle-btn"
-              class="min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 active:scale-95 text-[15px] font-semibold text-indigo-700 transition"
+              class="min-w-0 max-w-full min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 active:scale-95 text-[15px] font-semibold text-indigo-700 transition"
             >
               <i data-lucide="list-plus" class="w-4 h-4"></i>
-              <span>+ Tách chi tiết từng món / Combo</span>
+              <span class="truncate">+ Tách chi tiết từng món / Combo</span>
             </button>
             <span id="tx-line-items-count-badge" class="hidden text-[13px] font-semibold text-slate-500 shrink-0"></span>
           </div>
@@ -389,16 +403,16 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
           >
             <p id="tx-error-line-items" class="hidden text-[13px] font-medium text-rose-600"></p>
             <div id="tx-line-items-list" class="space-y-3"></div>
-            <div class="flex items-center justify-between gap-2 pt-1">
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
               <button
                 type="button"
                 id="tx-add-line-item-btn"
-                class="min-h-[44px] min-w-[44px] h-11 inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-50 active:scale-95 text-[15px] font-semibold transition"
+                class="shrink-0 whitespace-nowrap min-h-[44px] min-w-[44px] h-11 inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-50 active:scale-95 text-[15px] font-semibold transition"
               >
                 <i data-lucide="plus" class="w-4 h-4"></i>
                 <span>Thêm món</span>
               </button>
-              <span id="tx-line-items-summary" class="text-[15px] font-bold text-slate-800 tabular-nums truncate"></span>
+              <span id="tx-line-items-summary" class="ml-auto text-[15px] font-bold text-slate-800 tabular-nums whitespace-nowrap"></span>
             </div>
           </div>
         </div>
@@ -406,17 +420,17 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
         <!-- Category Grid -->
         <div class="space-y-2">
           <div class="flex items-center justify-between gap-2">
-            <div id="tx-category-heading" class="flex items-center gap-2">
+            <div id="tx-category-heading" class="flex items-center gap-2 min-w-0">
               <span class="text-[15px] font-semibold text-slate-700">Danh mục</span>
             </div>
             <p id="tx-error-category" class="hidden text-[13px] font-medium text-rose-600"></p>
           </div>
-          <div id="tx-category-grid" class="grid grid-cols-3 sm:grid-cols-4 gap-3"></div>
+          <div id="tx-category-grid" class="grid grid-cols-2 min-[400px]:grid-cols-3 sm:grid-cols-4 gap-3"></div>
         </div>
 
         <!-- Wallet Selector -->
         <div class="space-y-2">
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between gap-2">
             <span class="text-[15px] font-semibold text-slate-700">Ví thanh toán</span>
             <p id="tx-error-wallet" class="hidden text-[13px] font-medium text-rose-600"></p>
           </div>
@@ -425,20 +439,20 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
 
         <!-- Date Input -->
         <div class="space-y-2">
-          <div class="flex items-center justify-between">
-            <label for="tx-date-input" class="text-[15px] font-semibold text-slate-700">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label for="tx-date-input" class="whitespace-nowrap text-[15px] font-semibold text-slate-700">
               Ngày giao dịch
             </label>
             <div class="flex items-center gap-1.5">
               <button
                 type="button"
                 data-date-offset="0"
-                class="min-h-[44px] h-11 px-3 py-1.5 rounded-[6px] bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 active:scale-95 text-[13px] font-semibold text-slate-600 transition"
+                class="min-h-[44px] h-11 px-3 py-1.5 whitespace-nowrap rounded-[6px] bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 active:scale-95 text-[13px] font-semibold text-slate-600 transition"
               >Hôm nay</button>
               <button
                 type="button"
                 data-date-offset="-1"
-                class="min-h-[44px] h-11 px-3 py-1.5 rounded-[6px] bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 active:scale-95 text-[13px] font-semibold text-slate-600 transition"
+                class="min-h-[44px] h-11 px-3 py-1.5 whitespace-nowrap rounded-[6px] bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 active:scale-95 text-[13px] font-semibold text-slate-600 transition"
               >Hôm qua</button>
             </div>
           </div>
@@ -473,7 +487,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
         <button
           type="button"
           data-action="close-modal"
-          class="min-h-[44px] min-w-[44px] h-11 px-4 py-2.5 rounded-[6px] bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 text-base font-semibold transition"
+          class="whitespace-nowrap min-h-[44px] min-w-[44px] h-11 px-4 py-2.5 rounded-[6px] bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 text-base font-semibold transition"
         >
           Hủy
         </button>
@@ -481,7 +495,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
           type="submit"
           form="finflow-tx-form"
           id="tx-submit-btn"
-          class="min-h-[44px] h-11 flex-1 sm:flex-none sm:min-w-[160px] px-5 py-2.5 rounded-[6px] bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-base font-semibold shadow-sm active:scale-95 transition"
+          class="min-h-[44px] h-11 flex-1 sm:flex-none sm:min-w-[160px] whitespace-nowrap px-5 py-2.5 rounded-[6px] bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-base font-semibold shadow-sm active:scale-95 transition"
         >
           ${isEdit ? 'Lưu thay đổi' : 'Lưu giao dịch'}
         </button>
@@ -497,6 +511,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
   const purposeHint = modalOverlay.querySelector('#tx-purpose-hint');
   const typeSwitcher = modalOverlay.querySelector('#tx-type-switcher');
   const amountInput = modalOverlay.querySelector('#tx-amount-input');
+  const laborHoursLabel = modalOverlay.querySelector('#tx-labor-hours-label');
   const amountAutoBadge = modalOverlay.querySelector('#tx-amount-auto-badge');
   const amountPresets = modalOverlay.querySelector('#tx-amount-presets');
   const itemizedSection = modalOverlay.querySelector('#tx-itemized-section');
@@ -590,7 +605,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
       <button
         type="button"
         data-purpose-id=""
-        class="shrink-0 snap-start min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[6px] border text-[15px] font-semibold active:scale-95 transition ${
+        class="shrink-0 whitespace-nowrap snap-start min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[6px] border text-[15px] font-semibold active:scale-95 transition ${
           isGeneral
             ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
             : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
@@ -609,14 +624,14 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
           <button
             type="button"
             data-purpose-id="${escapeHtml(purpose.id)}"
-            class="shrink-0 snap-start min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[6px] border text-[15px] font-semibold active:scale-95 transition ${
+            class="shrink-0 whitespace-nowrap snap-start min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[6px] border text-[15px] font-semibold active:scale-95 transition ${
               selected
                 ? 'border-indigo-500 bg-indigo-50 text-indigo-700 ring-2 ring-indigo-500/20 shadow-sm'
                 : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
             }"
           >
             <span
-              class="w-5 h-5 rounded-[6px] flex items-center justify-center ${escapeHtml(style.badgeClass)}"
+              class="w-5 h-5 shrink-0 rounded-[6px] flex items-center justify-center ${escapeHtml(style.badgeClass)}"
               style="${escapeHtml(style.badgeStyle)}"
             >
               <i data-lucide="${escapeHtml(purpose.icon || 'sparkles')}" class="w-3 h-3"></i>
@@ -633,11 +648,11 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
     if (purposeHint) {
       if (activePurpose) {
         purposeHint.innerHTML = `
-          <span class="truncate">Đang ghi vào mục đích: <strong>${escapeHtml(activePurpose.name)}</strong></span>
+          <span class="min-w-0 truncate">Đang ghi vào mục đích: <strong>${escapeHtml(activePurpose.name)}</strong></span>
           <button
             type="button"
             data-purpose-id=""
-            class="shrink-0 font-semibold text-indigo-600 hover:text-indigo-800 underline underline-offset-2"
+            class="shrink-0 whitespace-nowrap font-semibold text-indigo-600 hover:text-indigo-800 underline underline-offset-2"
           >
             Về thu chi chung
           </button>
@@ -668,10 +683,10 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
 
       if (categoryHeading) {
         categoryHeading.innerHTML = `
-          <span class="text-[15px] font-semibold text-slate-700">
+          <span class="min-w-0 truncate text-[15px] font-semibold text-slate-700">
             Danh mục con · ${escapeHtml(activePurpose.name)}
           </span>
-          <span class="px-2 py-0.5 rounded-[6px] bg-indigo-50 text-indigo-700 text-[13px] font-semibold">
+          <span class="px-2 py-0.5 shrink-0 whitespace-nowrap rounded-[6px] bg-indigo-50 text-indigo-700 text-[13px] font-semibold">
             Mục đích riêng
           </span>
         `;
@@ -692,7 +707,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
               <button
                 type="button"
                 data-subcategory-id="${escapeHtml(sc.id)}"
-                class="min-h-[44px] p-2.5 rounded-[6px] border text-center flex flex-col items-center gap-1.5 active:scale-95 transition ${
+                class="min-w-0 min-h-[44px] p-2.5 rounded-[6px] border text-center flex flex-col items-center gap-1.5 active:scale-95 transition ${
                   selected
                     ? 'border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-500/20'
                     : 'border-slate-200/80 bg-white hover:border-slate-300'
@@ -701,7 +716,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
                 <span class="w-9 h-9 rounded-[6px] flex items-center justify-center ${escapeHtml(style.badgeClass)}" style="${escapeHtml(style.badgeStyle)}">
                   <i data-lucide="${escapeHtml(sc.icon || 'tag')}" class="w-4 h-4"></i>
                 </span>
-                <span class="text-[13px] font-medium text-slate-700 line-clamp-1">${escapeHtml(sc.name)}</span>
+                <span class="block w-full min-w-0 text-[13px] font-medium text-slate-700 truncate">${escapeHtml(sc.name)}</span>
               </button>
             `;
           })
@@ -733,7 +748,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
           <button
             type="button"
             data-category-id="${escapeHtml(cat.id)}"
-            class="min-h-[44px] p-2.5 rounded-[6px] border text-center flex flex-col items-center gap-1.5 active:scale-95 transition ${
+            class="min-w-0 min-h-[44px] p-2.5 rounded-[6px] border text-center flex flex-col items-center gap-1.5 active:scale-95 transition ${
               selected
                 ? 'border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-500/20'
                 : 'border-slate-200/80 bg-white hover:border-slate-300'
@@ -742,7 +757,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
             <span class="w-9 h-9 rounded-[6px] flex items-center justify-center ${escapeHtml(style.badgeClass)}" style="${escapeHtml(style.badgeStyle)}">
               <i data-lucide="${escapeHtml(cat.icon || 'tag')}" class="w-4 h-4"></i>
             </span>
-            <span class="text-[13px] font-medium text-slate-700 line-clamp-1">${escapeHtml(cat.name)}</span>
+            <span class="block w-full min-w-0 text-[13px] font-medium text-slate-700 truncate">${escapeHtml(cat.name)}</span>
           </button>
         `;
       })
@@ -761,7 +776,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
           <button
             type="button"
             data-wallet-id="${escapeHtml(wallet.id)}"
-            class="min-h-[44px] h-11 px-3 py-2 rounded-[6px] border flex items-center gap-2 text-left active:scale-95 transition ${
+            class="min-w-0 min-h-[44px] h-11 px-3 py-2 rounded-[6px] border flex items-center gap-2 text-left active:scale-95 transition ${
               selected
                 ? 'border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-500/20'
                 : 'border-slate-200/80 bg-white hover:border-slate-300'
@@ -770,7 +785,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
             <span class="w-7 h-7 rounded-[6px] flex items-center justify-center shrink-0 ${escapeHtml(style.badgeClass)}" style="${escapeHtml(style.badgeStyle)}">
               <i data-lucide="${escapeHtml(wallet.icon || 'wallet')}" class="w-3.5 h-3.5"></i>
             </span>
-            <span class="text-[15px] font-semibold text-slate-700 truncate">${escapeHtml(wallet.name)}</span>
+            <span class="min-w-0 text-[15px] font-semibold text-slate-700 truncate">${escapeHtml(wallet.name)}</span>
           </button>
         `;
       })
@@ -785,6 +800,60 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
     amountInput.value = numeric > 0 ? formatCurrencyVND(numeric, false) : '';
   }
 
+  function buildPriceHintHtml(rawName) {
+    const name = String(rawName || '').trim();
+    if (name.length < 2 || formState.type !== TRANSACTION_TYPES.EXPENSE) return '';
+    const historyTransactions = (Array.isArray(state?.transactions) ? state.transactions : []).filter(
+      (tx) => !(isEdit && tx && tx.id === editingTx?.id)
+    );
+    const history = findItemPriceHistory(name, historyTransactions);
+    if (!history?.hasHistory) return '';
+
+    const parts = [
+      `<span class="font-semibold">Giá gần nhất: ${escapeHtml(formatCurrencyVND(history.latestPrice))}</span>`,
+    ];
+    if (history.bestVendor && history.vendors.length > 1) {
+      const saving = history.savingPerUnit > 0
+        ? ` (rẻ hơn ${escapeHtml(formatCurrencyVND(history.savingPerUnit))}/đơn vị)`
+        : '';
+      parts.push(
+        `Rẻ nhất tại <span class="font-semibold">${escapeHtml(history.bestVendor.vendor)}</span> · TB ${escapeHtml(
+          formatCurrencyVND(history.bestVendor.avgPrice)
+        )}${saving}`
+      );
+    } else if (history.bestVendor?.vendor) {
+      parts.push(`Mua tại ${escapeHtml(history.bestVendor.vendor)}`);
+    }
+    const surge = history.isSurge
+      ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-[6px] bg-rose-100 text-rose-700 font-semibold">Tăng ${escapeHtml(
+          String(Math.round(history.priceChangePercent * 10) / 10)
+        )}%</span>`
+      : '';
+    return `<div class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-[6px] bg-sky-50 border border-sky-100 px-2.5 py-2 text-[13px] text-sky-800">${parts.join(
+      '<span class="text-sky-300">•</span>'
+    )}${surge}</div>`;
+  }
+
+  function updateLaborHoursLabel() {
+    if (!laborHoursLabel) return;
+    const amount = parseRawCurrencyInput(amountInput?.value || '');
+    const wage = Number(state?.hourlyWage) > 0 ? Number(state.hourlyWage) : PSYCHOLOGY_DEFAULTS.DEFAULT_HOURLY_WAGE;
+    const result =
+      formState.type === TRANSACTION_TYPES.EXPENSE
+        ? calculateLaborHoursEquivalent(amount, wage)
+        : { shouldWarn: false, hours: 0 };
+    if (!result.shouldWarn) {
+      laborHoursLabel.classList.add('hidden');
+      laborHoursLabel.innerHTML = '';
+      return;
+    }
+    laborHoursLabel.innerHTML = `<span class="inline-flex items-start gap-2"><i data-lucide="hourglass" class="w-4 h-4 shrink-0 mt-0.5"></i><span>Tương đương <strong>${escapeHtml(
+      String(result.hours)
+    )} giờ</strong> làm việc của bạn</span></span>`;
+    laborHoursLabel.classList.remove('hidden');
+    refreshLucideIcons();
+  }
+
   function syncAmountLockAndTotal() {
     const activePurpose = getActivePurpose();
     const locked = Boolean(activePurpose && formState.isItemized);
@@ -795,10 +864,10 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
         const autoTotal = calculateLineItemsTotal(formState.lineItems);
         amountInput.value = autoTotal > 0 ? formatCurrencyVND(autoTotal, false) : '';
         amountInput.className =
-          'w-full pr-10 pl-4 py-3.5 rounded-[6px] bg-slate-100 border border-slate-200 text-2xl font-bold tabular-nums text-slate-600 cursor-not-allowed placeholder:text-slate-300 focus:outline-none transition';
+          'w-full min-w-0 pr-12 pl-4 py-3.5 rounded-[6px] bg-slate-100 border border-slate-200 text-2xl font-bold tabular-nums text-slate-600 cursor-not-allowed placeholder:text-slate-300 focus:outline-none transition';
       } else {
         amountInput.className =
-          'w-full pr-10 pl-4 py-3.5 rounded-[6px] bg-slate-50 border border-slate-200 text-2xl font-bold tabular-nums text-slate-900 placeholder:text-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition';
+          'w-full min-w-0 pr-12 pl-4 py-3.5 rounded-[6px] bg-slate-50 border border-slate-200 text-2xl font-bold tabular-nums text-slate-900 placeholder:text-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition';
       }
     }
 
@@ -812,6 +881,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
       const total = calculateLineItemsTotal(formState.lineItems);
       lineItemsSummary.textContent = `Tổng ${formState.lineItems.length} món: ${formatCurrencyVND(total)}`;
     }
+    updateLaborHoursLabel();
   }
 
   function renderItemizedSection() {
@@ -832,17 +902,17 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
     if (itemizedToggleBtn) {
       if (formState.isItemized) {
         itemizedToggleBtn.className =
-          'min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 active:scale-95 text-[15px] font-semibold text-slate-600 transition';
+          'min-w-0 max-w-full min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 active:scale-95 text-[15px] font-semibold text-slate-600 transition';
         itemizedToggleBtn.innerHTML = `
           <i data-lucide="x" class="w-4 h-4"></i>
-          <span>Tắt tách món (nhập nhanh tổng tiền)</span>
+          <span class="truncate">Tắt tách món (nhập nhanh)</span>
         `;
       } else {
         itemizedToggleBtn.className =
-          'min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 active:scale-95 text-[15px] font-semibold text-indigo-700 transition';
+          'min-w-0 max-w-full min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 active:scale-95 text-[15px] font-semibold text-indigo-700 transition';
         itemizedToggleBtn.innerHTML = `
           <i data-lucide="list-plus" class="w-4 h-4"></i>
-          <span>+ Tách chi tiết từng món / Combo</span>
+          <span class="truncate">+ Tách chi tiết từng món / Combo</span>
         `;
       }
     }
@@ -884,6 +954,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
             ? Math.round(item.quantity * item.unitPrice)
             : 0;
         item.subtotal = subTotal;
+        const priceHintHtml = buildPriceHintHtml(item.itemName);
 
         return `
           <div data-line-item-index="${idx}" class="rounded-[6px] bg-white border border-slate-200/90 p-3 space-y-2.5 shadow-2xs overflow-hidden">
@@ -912,9 +983,12 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
               </button>
             </div>
 
+            <!-- Price memory hint (BR-PRICE) -->
+            <div data-item-price-hint="${idx}" class="${priceHintHtml ? '' : 'hidden'}">${priceHintHtml}</div>
+
             <!-- Row 2: Vendor + Qty + Unit Price (No horizontal overflow on 375px) -->
-            <div class="grid grid-cols-12 gap-2 min-w-0">
-              <div class="col-span-4 min-w-0">
+            <div class="grid grid-cols-2 sm:grid-cols-12 gap-2 min-w-0">
+              <div class="col-span-2 sm:col-span-4 min-w-0">
                 <label class="block text-[13px] font-semibold text-slate-600 mb-1 truncate">Nơi mua</label>
                 <input
                   type="text"
@@ -925,7 +999,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
                   class="w-full min-w-0 min-h-[44px] h-11 rounded-[6px] border border-slate-200 px-2.5 py-2 text-base text-slate-900 placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                 />
               </div>
-              <div class="col-span-3 min-w-0">
+              <div class="col-span-1 sm:col-span-3 min-w-0">
                 <label class="block text-[13px] font-semibold text-slate-600 mb-1 truncate">SL</label>
                 <input
                   type="text"
@@ -936,7 +1010,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
                   class="w-full min-w-0 min-h-[44px] h-11 rounded-[6px] border border-slate-200 px-2 py-2 text-base font-semibold tabular-nums text-center text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                 />
               </div>
-              <div class="col-span-5 min-w-0">
+              <div class="col-span-1 sm:col-span-5 min-w-0">
                 <label class="block text-[13px] font-semibold text-slate-600 mb-1 truncate">Đơn giá (₫)</label>
                 <input
                   type="text"
@@ -966,11 +1040,11 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
                   )
                   .join('')}
               </select>
-              <div class="shrink-0 text-right">
+              <div class="shrink-0 whitespace-nowrap text-right">
                 <span class="text-[13px] font-medium text-slate-500 mr-1">Tạm tính:</span>
                 <span
                   data-item-subtotal="${idx}"
-                  class="text-base font-bold text-indigo-700 tabular-nums"
+                  class="text-base font-bold text-indigo-700 tabular-nums whitespace-nowrap"
                 >
                   ${escapeHtml(formatCurrencyVND(subTotal))}
                 </span>
@@ -1060,6 +1134,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
       clearErrors();
       renderTypeSwitcher();
       renderCategoryGrid();
+      updateLaborHoursLabel();
     }
   });
 
@@ -1067,6 +1142,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
     if (amountInput.readOnly) return;
     clearErrors();
     formatAmountField();
+    updateLaborHoursLabel();
   });
 
   itemizedToggleBtn?.addEventListener('click', () => {
@@ -1126,6 +1202,12 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
     const fieldName = fieldEl.getAttribute('data-item-field');
     if (fieldName === 'itemName') {
       item.itemName = fieldEl.value;
+      const hintEl = cardEl.querySelector(`[data-item-price-hint="${idx}"]`);
+      if (hintEl) {
+        const hintHtml = buildPriceHintHtml(item.itemName);
+        hintEl.innerHTML = hintHtml;
+        hintEl.classList.toggle('hidden', !hintHtml);
+      }
     } else if (fieldName === 'vendorOrNote') {
       item.vendorOrNote = fieldEl.value;
     } else if (fieldName === 'subCategoryId') {
@@ -1158,6 +1240,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
     const presetVal = Number(btn.getAttribute('data-preset-amount')) || 0;
     amountInput.value = presetVal > 0 ? formatCurrencyVND(presetVal, false) : '';
     clearErrors();
+    updateLaborHoursLabel();
   });
 
   categoryGrid?.addEventListener('click', (event) => {
@@ -1268,6 +1351,13 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
       if (typeof onSave === 'function') {
         await onSave(payload, isEdit);
       }
+      if (!isEdit && typeof options?.onSaved === 'function') {
+        try {
+          await options.onSaved(payload);
+        } catch (_afterSaveError) {
+          /* giao dịch đã lưu; lỗi hậu xử lý không chặn việc đóng form */
+        }
+      }
       close();
     } catch (error) {
       showErrors([error?.message || 'Không thể lưu giao dịch. Vui lòng thử lại.']);
@@ -1283,6 +1373,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
   renderCategoryGrid();
   renderItemizedSection();
   renderWalletList();
+  updateLaborHoursLabel();
   refreshLucideIcons();
 
   if (amountInput && !isEdit && !formState.isItemized) {

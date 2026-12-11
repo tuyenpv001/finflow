@@ -2,6 +2,7 @@ import { supabase, isSupabaseConfigured } from './config/supabase.config.js';
 import { getCurrentMonthKey } from './rules/format.rules.js';
 import { DEFAULT_WALLETS, DEFAULT_CATEGORIES } from './rules/finance.rules.js';
 import { PURPOSE_STATUSES } from './rules/purpose.rules.js';
+import { PSYCHOLOGY_DEFAULTS, COOLING_STATUSES } from './rules/psychology.rules.js';
 import {
   encryptJsonWithPassword,
   decryptJsonWithPassword,
@@ -10,10 +11,15 @@ import {
   TABLES,
   ensureUserProfile,
   updateUserProfile,
+  updateHourlyWage,
   loadAllUserData,
   createTransaction,
   updateTransaction,
   deleteTransaction,
+  createCoolingVaultItem,
+  updateCoolingVaultItem,
+  updateCoolingVaultStatus,
+  deleteCoolingVaultItem,
   upsertBudget,
   deleteBudget,
   createSavingGoal,
@@ -50,8 +56,19 @@ let hydratingUserId = null;
 let activeAuthController = null;
 let authStateSubscription = null;
 
+const PLAN_SUB_TABS = new Set(['budgets', 'goals', 'purposes']);
+const GUARD_SUB_TABS = new Set(['cooling', 'radar', 'price']);
+
 let currentRoute = 'dashboard';
 let currentPlanSubTab = 'budgets';
+let currentGuardSubTab = 'cooling';
+let isDashboardReportExpanded = false;
+let shouldScrollToReport = false;
+let isInternalHashUpdate = false;
+let txFilterType = 'all';
+let txSearchQuery = '';
+let priceCalcAmount = '';
+let priceCalcLabel = '';
 let selectedMonth = getCurrentMonthKey(new Date());
 let isHashListenerBound = false;
 let activeTxModalController = null;
@@ -112,6 +129,24 @@ function sortTransactionsDesc(list) {
 }
 
 /**
+ * Sort cooling vault entries descending by createdAt then unlockAt.
+ * @param {Array} list
+ * @returns {Array}
+ */
+function sortCoolingVaultDesc(list) {
+  return [...(Array.isArray(list) ? list : [])].sort((a, b) => {
+    const createdA = String(a?.createdAt || '');
+    const createdB = String(b?.createdAt || '');
+    if (createdA !== createdB) {
+      return createdB.localeCompare(createdA);
+    }
+    const unlockA = String(a?.unlockAt || '');
+    const unlockB = String(b?.unlockAt || '');
+    return unlockB.localeCompare(unlockA);
+  });
+}
+
+/**
  * Normalize and guarantee complete FinFlow application state shape.
  * @param {object|null|undefined} raw
  * @returns {object}
@@ -153,8 +188,27 @@ function normalizeAppState(raw) {
     source.preferences?.displayName ??
     '';
 
+  const rawHourlyWage = Number(
+    source.profile?.hourlyWage ?? source.preferences?.hourlyWage ?? source.hourlyWage
+  );
+  const hourlyWage =
+    Number.isFinite(rawHourlyWage) && rawHourlyWage > 0
+      ? Math.round(rawHourlyWage)
+      : PSYCHOLOGY_DEFAULTS.DEFAULT_HOURLY_WAGE;
+
+  const rawCoolingVault = Array.isArray(source.coolingVault)
+    ? source.coolingVault
+    : Array.isArray(source.coolingItems)
+      ? source.coolingItems
+      : [];
+  const coolingVault = sortCoolingVaultDesc(
+    rawCoolingVault
+      .filter((item) => item && typeof item === 'object')
+      .map((item) => ({ ...item }))
+  );
+
   return {
-    profile: source.profile || null,
+    profile: source.profile ? { ...source.profile, hourlyWage } : null,
     transactions,
     wallets:
       Array.isArray(source.wallets) && source.wallets.length > 0
@@ -171,6 +225,7 @@ function normalizeAppState(raw) {
         ? source.savingGoals
         : [],
     purposes: Array.isArray(source.purposes) ? clonePurposes(source.purposes) : [],
+    coolingVault,
     preferences: {
       theme: source.preferences?.theme || source.profile?.themeMode || 'light',
       currency: source.preferences?.currency || source.profile?.currencyCode || 'VND',
@@ -178,6 +233,7 @@ function normalizeAppState(raw) {
       isBalanceHidden: hideBalances,
       fullName,
       displayName: fullName,
+      hourlyWage,
     },
   };
 }
@@ -435,28 +491,73 @@ function renderBootErrorState(message, onRetry) {
 }
 
 /**
- * Parse route & optional plan sub-tab from URL hash.
+ * Replace URL hash silently without triggering a hashchange event.
+ * @param {string} nextHash
+ */
+function replaceHashSilently(nextHash) {
+  if (!nextHash) return;
+  try {
+    if (window.location.hash !== nextHash) {
+      window.history.replaceState(null, '', nextHash);
+    }
+  } catch {
+    setHashProgrammatically(nextHash);
+  }
+}
+
+/**
+ * Update window.location.hash without re-entering the hashchange handler.
+ * @param {string} nextHash
+ */
+function setHashProgrammatically(nextHash) {
+  if (!nextHash || window.location.hash === nextHash) return;
+  isInternalHashUpdate = true;
+  window.location.hash = nextHash;
+  window.setTimeout(() => {
+    isInternalHashUpdate = false;
+  }, 0);
+}
+
+/**
+ * Parse route & optional sub-tab from URL hash (including legacy hash aliases).
  */
 function syncRouteFromHash() {
   const hash = String(window.location.hash || '').replace(/^#\/?/, '').toLowerCase();
   if (hash === 'report') {
-    currentRoute = 'report';
-  } else if (hash === 'plan') {
+    currentRoute = 'dashboard';
+    isDashboardReportExpanded = true;
+    shouldScrollToReport = true;
+  } else if (hash === 'transactions') {
+    currentRoute = 'transactions';
+  } else if (hash === 'plan' || hash === 'plan/budgets' || hash === 'budgets') {
     currentRoute = 'plan';
-    if (currentPlanSubTab === 'settings') {
-      currentPlanSubTab = 'budgets';
-    }
-  } else if (hash === 'settings') {
-    currentRoute = 'plan';
-    currentPlanSubTab = 'settings';
-  } else if (hash === 'goals') {
+    currentPlanSubTab = 'budgets';
+  } else if (hash === 'goals' || hash === 'plan/goals') {
     currentRoute = 'plan';
     currentPlanSubTab = 'goals';
-  } else if (hash === 'purposes') {
+  } else if (hash === 'purposes' || hash === 'plan/purposes') {
     currentRoute = 'plan';
     currentPlanSubTab = 'purposes';
+  } else if (hash === 'cooling') {
+    currentRoute = 'guard';
+    currentGuardSubTab = 'cooling';
+    replaceHashSilently('#guard/cooling');
+  } else if (hash === 'guard' || hash.startsWith('guard/')) {
+    const sub = hash.split('/')[1] || 'cooling';
+    currentRoute = 'guard';
+    currentGuardSubTab = GUARD_SUB_TABS.has(sub) ? sub : 'cooling';
+    if (hash === 'guard' || !GUARD_SUB_TABS.has(sub)) {
+      replaceHashSilently(`#guard/${currentGuardSubTab}`);
+    }
+  } else if (hash === 'settings') {
+    currentRoute = 'me';
+    replaceHashSilently('#me');
+  } else if (hash === 'me') {
+    currentRoute = 'me';
   } else {
     currentRoute = 'dashboard';
+    isDashboardReportExpanded = false;
+    shouldScrollToReport = false;
   }
 }
 
@@ -466,27 +567,52 @@ function syncRouteFromHash() {
  * @param {string|null} subTab
  */
 function navigateTo(route, subTab = null) {
-  if (route === 'settings') {
-    currentRoute = 'plan';
-    currentPlanSubTab = 'settings';
-    window.location.hash = '#settings';
+  if (route === 'report') {
+    currentRoute = 'dashboard';
+    isDashboardReportExpanded = true;
+    shouldScrollToReport = true;
+    setHashProgrammatically('#report');
+  } else if (route === 'transactions') {
+    currentRoute = 'transactions';
+    setHashProgrammatically('#transactions');
   } else if (route === 'plan') {
+    if (subTab === 'cooling') {
+      return navigateTo('guard', 'cooling');
+    }
+    if (subTab === 'settings') {
+      return navigateTo('me');
+    }
     currentRoute = 'plan';
-    currentPlanSubTab = subTab || (currentPlanSubTab === 'settings' ? 'budgets' : currentPlanSubTab);
-    window.location.hash =
-      currentPlanSubTab === 'settings'
-        ? '#settings'
-        : currentPlanSubTab === 'purposes'
-          ? '#purposes'
-          : currentPlanSubTab === 'goals'
-            ? '#goals'
-            : '#plan';
-  } else if (route === 'report') {
-    currentRoute = 'report';
-    window.location.hash = '#report';
+    const nextSub =
+      subTab && PLAN_SUB_TABS.has(subTab)
+        ? subTab
+        : PLAN_SUB_TABS.has(currentPlanSubTab)
+          ? currentPlanSubTab
+          : 'budgets';
+    currentPlanSubTab = nextSub;
+    setHashProgrammatically(
+      nextSub === 'goals' ? '#goals' : nextSub === 'purposes' ? '#purposes' : '#plan'
+    );
+  } else if (route === 'cooling') {
+    return navigateTo('guard', 'cooling');
+  } else if (route === 'guard') {
+    currentRoute = 'guard';
+    const nextGuardSub =
+      subTab && GUARD_SUB_TABS.has(subTab)
+        ? subTab
+        : GUARD_SUB_TABS.has(currentGuardSubTab)
+          ? currentGuardSubTab
+          : 'cooling';
+    currentGuardSubTab = nextGuardSub;
+    setHashProgrammatically(`#guard/${nextGuardSub}`);
+  } else if (route === 'settings' || route === 'me') {
+    currentRoute = 'me';
+    setHashProgrammatically('#me');
   } else {
     currentRoute = 'dashboard';
-    window.location.hash = '#dashboard';
+    isDashboardReportExpanded = false;
+    shouldScrollToReport = false;
+    setHashProgrammatically('#dashboard');
   }
 
   renderAuthenticatedShell();
@@ -527,13 +653,21 @@ function getDisplayName() {
  * Build state snapshot object expected by UI view modules.
  */
 function buildViewState() {
+  const hourlyWage =
+    appState?.profile?.hourlyWage ??
+    appState?.preferences?.hourlyWage ??
+    PSYCHOLOGY_DEFAULTS.DEFAULT_HOURLY_WAGE;
   return {
     ...appState,
     user: currentUser,
     profile: appState?.profile || null,
+    coolingVault: Array.isArray(appState?.coolingVault) ? appState.coolingVault : [],
+    hourlyWage,
     selectedMonth,
     isBalanceHidden: Boolean(appState?.preferences?.isBalanceHidden),
-    planSubTab: currentPlanSubTab,
+    planSubTab: PLAN_SUB_TABS.has(currentPlanSubTab) ? currentPlanSubTab : 'budgets',
+    guardSubTab: currentGuardSubTab,
+    currentRoute,
     authMeta: {
       username: getDisplayName(),
       email: currentUser?.email || '',
@@ -543,7 +677,7 @@ function buildViewState() {
 }
 
 /**
- * Reload all 9 Supabase tables for the authenticated user and refresh the UI.
+ * Reload all 10 Supabase tables for the authenticated user and refresh the UI.
  * @param {{ rerenderShell?: boolean }} [options={}]
  */
 async function reloadUserState(options = {}) {
@@ -603,6 +737,118 @@ function buildViewCallbacks() {
         handleSaveTransaction,
         options
       );
+    },
+
+    async onQuickAddTransaction(parsedTx) {
+      if (!parsedTx || typeof parsedTx !== 'object') return;
+      if (parsedTx.monthKey && parsedTx.monthKey !== selectedMonth) {
+        selectedMonth = parsedTx.monthKey;
+      }
+      await handleSaveTransaction(parsedTx, false);
+    },
+
+    async onSaveHourlyWage(hourlyWage) {
+      if (!appState || !currentUser?.id) return;
+      try {
+        const updatedProfile = await updateHourlyWage(hourlyWage, currentUser.id);
+        appState.profile = updatedProfile;
+        appState.preferences.hourlyWage = updatedProfile.hourlyWage;
+        showToast('Đã cập nhật mức thu nhập theo giờ.', 'success');
+        renderCurrentRouteView();
+        return updatedProfile;
+      } catch (error) {
+        const msg = formatApiError(error, 'Không thể cập nhật mức thu nhập theo giờ.');
+        showToast({ title: 'Lỗi cập nhật lương/giờ', message: msg, type: 'error', duration: 5000 });
+        throw new Error(msg);
+      }
+    },
+
+    async onCreateCoolingItem(payload) {
+      if (!payload || !appState || !currentUser?.id) return;
+      if (!Array.isArray(appState.coolingVault)) {
+        appState.coolingVault = [];
+      }
+      try {
+        const created = await createCoolingVaultItem(payload, currentUser.id);
+        appState.coolingVault = sortCoolingVaultDesc([created, ...appState.coolingVault]);
+        showToast('Đã thêm vào kho đóng băng 48 giờ.', 'success');
+        renderCurrentRouteView();
+        return created;
+      } catch (error) {
+        const msg = formatApiError(error, 'Không thể thêm vào kho đóng băng 48 giờ.');
+        showToast({ title: 'Lỗi kho đóng băng', message: msg, type: 'error', duration: 5000 });
+        throw new Error(msg);
+      }
+    },
+
+    async onUpdateCoolingItem(itemId, updates) {
+      if (!itemId || !appState || !currentUser?.id) return;
+      try {
+        const updated = await updateCoolingVaultItem(itemId, updates, currentUser.id);
+        const idx = (appState.coolingVault || []).findIndex((item) => item.id === itemId);
+        if (idx !== -1) {
+          appState.coolingVault[idx] = updated;
+        } else {
+          appState.coolingVault = sortCoolingVaultDesc([updated, ...(appState.coolingVault || [])]);
+        }
+        showToast('Đã cập nhật mục đóng băng.', 'success');
+        renderCurrentRouteView();
+        return updated;
+      } catch (error) {
+        const msg = formatApiError(error, 'Không thể cập nhật mục trong kho đóng băng.');
+        showToast({ title: 'Lỗi kho đóng băng', message: msg, type: 'error', duration: 5000 });
+        throw new Error(msg);
+      }
+    },
+
+    async onUpdateCoolingItemStatus(itemId, nextStatus) {
+      if (!itemId || !nextStatus || !appState || !currentUser?.id) return;
+      try {
+        const updated = await updateCoolingVaultStatus(itemId, nextStatus, currentUser.id);
+        const idx = (appState.coolingVault || []).findIndex((item) => item.id === itemId);
+        if (idx !== -1) {
+          appState.coolingVault[idx] = updated;
+        } else {
+          appState.coolingVault = sortCoolingVaultDesc([updated, ...(appState.coolingVault || [])]);
+        }
+        if (nextStatus === COOLING_STATUSES.CANCELLED_SAVED) {
+          showToast('Tuyệt vời! Đã ghi nhận khoản tiền bạn kiềm chế được.', 'success');
+        } else if (nextStatus === COOLING_STATUSES.PURCHASED) {
+          showToast('Đã cập nhật trạng thái đã mua.', 'info');
+        } else {
+          showToast('Đã cập nhật trạng thái kho đóng băng.', 'success');
+        }
+        renderCurrentRouteView();
+        return updated;
+      } catch (error) {
+        const msg = formatApiError(error, 'Không thể cập nhật trạng thái kho đóng băng.');
+        showToast({ title: 'Lỗi kho đóng băng', message: msg, type: 'error', duration: 5000 });
+        throw new Error(msg);
+      }
+    },
+
+    async onDeleteCoolingItem(itemId) {
+      if (!itemId || !appState || !currentUser?.id) return;
+      const confirmed = await confirmAction(
+        'Xóa khỏi kho đóng băng?',
+        'Mục này sẽ bị xóa khỏi danh sách theo dõi 48 giờ của bạn.',
+        'Xóa'
+      );
+      if (!confirmed) return;
+
+      try {
+        await deleteCoolingVaultItem(itemId, currentUser.id);
+        appState.coolingVault = (appState.coolingVault || []).filter((item) => item.id !== itemId);
+        showToast('Đã xóa mục khỏi kho đóng băng.', 'info');
+        renderCurrentRouteView();
+      } catch (error) {
+        showToast({
+          title: 'Lỗi xóa mục đóng băng',
+          message: formatApiError(error, 'Không thể xóa mục khỏi kho đóng băng.'),
+          type: 'error',
+          duration: 5000,
+        });
+      }
     },
 
     onEditTransaction(txOrId) {
@@ -670,16 +916,19 @@ function buildViewCallbacks() {
     },
 
     onSubTabChange(tab) {
-      currentPlanSubTab = tab || 'budgets';
-      window.location.hash =
-        currentPlanSubTab === 'settings'
-          ? '#settings'
-          : currentPlanSubTab === 'purposes'
-            ? '#purposes'
-            : currentPlanSubTab === 'goals'
-              ? '#goals'
-              : '#plan';
-      renderAuthenticatedShell();
+      if (tab === 'cooling') {
+        navigateTo('guard', 'cooling');
+        return;
+      }
+      if (tab === 'settings') {
+        navigateTo('me');
+        return;
+      }
+      if (GUARD_SUB_TABS.has(tab) && currentRoute === 'guard') {
+        navigateTo('guard', tab);
+        return;
+      }
+      navigateTo('plan', PLAN_SUB_TABS.has(tab) ? tab : 'budgets');
     },
 
     async onSaveBudget({ categoryId, limit, monthKey }) {
@@ -1041,11 +1290,20 @@ function buildViewCallbacks() {
           TABLES.SAVING_GOALS,
           TABLES.PURPOSE_SUB_CATEGORIES,
           TABLES.PURPOSES,
+          TABLES.COOLING_VAULT,
         ];
         for (const table of tablesToClear) {
           const { error } = await supabase.from(table).delete().eq('user_id', uid);
           if (error) {
-            throw new Error(`Không thể xóa dữ liệu ở bảng ${table}: ${error.message}`);
+            const code = String(error.code || '').toUpperCase();
+            const isMissingCoolingTable =
+              table === TABLES.COOLING_VAULT &&
+              (code === '42P01' ||
+                code === 'PGRST205' ||
+                /does not exist|could not find the table|relation/i.test(String(error.message || '')));
+            if (!isMissingCoolingTable) {
+              throw new Error(`Không thể xóa dữ liệu ở bảng ${table}: ${error.message}`);
+            }
           }
         }
 
@@ -1084,6 +1342,801 @@ function buildViewCallbacks() {
 }
 
 /**
+ * Format currency in VND (respecting privacy mask).
+ * @param {number} amount
+ * @param {boolean} [isHidden=false]
+ * @returns {string}
+ */
+function formatVnd(amount, isHidden = false) {
+  if (isHidden) return '••••••';
+  return `${new Intl.NumberFormat('vi-VN').format(Math.round(Number(amount) || 0))} đ`;
+}
+
+/**
+ * Prune legacy sub-tabs rendered by plan.ui.js when displaying Plan (3 sub-tabs only)
+ * or solo embedded sections (#guard/cooling and #me).
+ * @param {HTMLElement} container
+ * @param {'plan'|'solo'} mode
+ */
+function pruneLegacyPlanTabBar(container, mode) {
+  if (!container) return;
+  const tabAttrs = ['data-subtab', 'data-sub-tab', 'data-plan-tab', 'data-tab', 'data-plan-subtab'];
+  const knownTabs = new Set(['budgets', 'goals', 'purposes', 'cooling', 'settings']);
+  const matched = [];
+
+  container.querySelectorAll('button, a').forEach((el) => {
+    let val = '';
+    for (const attr of tabAttrs) {
+      const candidate = el.getAttribute(attr);
+      if (candidate && knownTabs.has(candidate.toLowerCase())) {
+        val = candidate.toLowerCase();
+        break;
+      }
+    }
+    if (val) {
+      matched.push({ el, val });
+    }
+  });
+
+  if (mode === 'solo') {
+    if (matched.length >= 2) {
+      const firstParent = matched[0].el.parentElement;
+      if (firstParent && matched.every((item) => item.el.parentElement === firstParent)) {
+        firstParent.classList.add('hidden');
+        return;
+      }
+    }
+    matched.forEach(({ el }) => el.classList.add('hidden'));
+    container.querySelectorAll('div, nav').forEach((bar) => {
+      const children = Array.from(bar.children).filter((c) => c.tagName === 'BUTTON' || c.tagName === 'A');
+      if (children.length >= 3) {
+        const joined = children.map((c) => c.textContent.trim()).join(' | ');
+        if (joined.includes('Ngân sách') && (joined.includes('Đóng băng') || joined.includes('Cài đặt'))) {
+          bar.classList.add('hidden');
+        }
+      }
+    });
+    return;
+  }
+
+  matched.forEach(({ el, val }) => {
+    if (val === 'cooling' || val === 'settings') {
+      el.classList.add('hidden');
+    }
+  });
+
+  container.querySelectorAll('div, nav').forEach((bar) => {
+    const children = Array.from(bar.children).filter((c) => c.tagName === 'BUTTON' || c.tagName === 'A');
+    if (children.length >= 4) {
+      const joined = children.map((c) => c.textContent.trim()).join(' | ');
+      if (joined.includes('Ngân sách')) {
+        children.forEach((btn) => {
+          const txt = btn.textContent.trim().toLowerCase();
+          if (txt.includes('đóng băng') || txt.includes('48h') || txt.includes('cài đặt')) {
+            btn.classList.add('hidden');
+          }
+        });
+      }
+    }
+  });
+}
+
+/**
+ * Render Dashboard with embedded Report section toggled via "Xem báo cáo" or #report.
+ */
+function renderDashboardRouteView(viewRoot, viewState, callbacks) {
+  viewRoot.innerHTML = `
+    <div id="dashboard-main-slot"></div>
+    <section id="dashboard-report-section" class="mt-6 space-y-4">
+      <div class="bg-white border border-slate-200/80 rounded-[6px] p-4 flex flex-wrap items-center justify-between gap-3 shadow-card">
+        <div class="min-w-0">
+          <h2 class="text-[15px] font-bold text-slate-900">Báo cáo tài chính</h2>
+          <p class="text-[13px] text-slate-500">Phân tích dòng tiền và xu hướng chi tiêu ngay trong Tổng quan</p>
+        </div>
+        <button
+          type="button"
+          id="btn-toggle-dashboard-report"
+          class="min-h-[44px] h-11 px-4 rounded-[6px] text-[13px] font-semibold inline-flex items-center gap-2 active:scale-95 transition ${
+            isDashboardReportExpanded
+              ? 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+              : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+          }"
+        >
+          <i data-lucide="${isDashboardReportExpanded ? 'chevron-up' : 'bar-chart-3'}" class="w-4 h-4"></i>
+          <span>${isDashboardReportExpanded ? 'Ẩn báo cáo' : 'Xem báo cáo'}</span>
+        </button>
+      </div>
+      <div id="dashboard-report-slot" class="${isDashboardReportExpanded ? '' : 'hidden'}"></div>
+    </section>
+  `;
+
+  const dashboardSlot = viewRoot.querySelector('#dashboard-main-slot');
+  const reportSlot = viewRoot.querySelector('#dashboard-report-slot');
+
+  if (dashboardSlot) {
+    renderDashboardView(dashboardSlot, viewState, callbacks);
+  }
+
+  if (isDashboardReportExpanded && reportSlot) {
+    renderReportView(reportSlot, viewState, callbacks);
+    if (shouldScrollToReport) {
+      shouldScrollToReport = false;
+      window.requestAnimationFrame(() => {
+        document.getElementById('dashboard-report-section')?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'start',
+        });
+      });
+    }
+  }
+
+  viewRoot.querySelector('#btn-toggle-dashboard-report')?.addEventListener('click', () => {
+    if (isDashboardReportExpanded) {
+      isDashboardReportExpanded = false;
+      shouldScrollToReport = false;
+      if (window.location.hash === '#report') {
+        replaceHashSilently('#dashboard');
+      }
+    } else {
+      isDashboardReportExpanded = true;
+      shouldScrollToReport = true;
+    }
+    renderCurrentRouteView();
+  });
+}
+
+/**
+ * Render dedicated Transactions route with month filter, search, summary, and edit/delete actions.
+ */
+function renderTransactionsRouteView(viewRoot, viewState, callbacks) {
+  const isHidden = Boolean(viewState.isBalanceHidden);
+  const month = viewState.selectedMonth || getCurrentMonthKey(new Date());
+  const catMap = new Map((viewState.categories || []).map((c) => [c.id, c]));
+  const walletMap = new Map((viewState.wallets || []).map((w) => [w.id, w]));
+  const purposeMap = new Map((viewState.purposes || []).map((p) => [p.id, p]));
+
+  const monthTxs = (viewState.transactions || []).filter((tx) =>
+    String(tx?.date || tx?.txDate || '').startsWith(month)
+  );
+
+  let totalIncome = 0;
+  let totalExpense = 0;
+  monthTxs.forEach((tx) => {
+    const amt = Number(tx?.amount) || 0;
+    if (tx?.type === 'income') totalIncome += amt;
+    else totalExpense += amt;
+  });
+
+  const query = txSearchQuery.trim().toLowerCase();
+  const filteredTxs = monthTxs.filter((tx) => {
+    if (txFilterType !== 'all' && tx?.type !== txFilterType) return false;
+    if (!query) return true;
+    const catName = String(catMap.get(tx.categoryId)?.name || tx.category?.name || '').toLowerCase();
+    const walletName = String(walletMap.get(tx.walletId)?.name || tx.wallet?.name || '').toLowerCase();
+    const purposeName = String(purposeMap.get(tx.purposeId)?.name || '').toLowerCase();
+    const note = String(tx.note || '').toLowerCase();
+    return (
+      note.includes(query) ||
+      catName.includes(query) ||
+      walletName.includes(query) ||
+      purposeName.includes(query)
+    );
+  });
+
+  const filterBtnClass = (active) =>
+    `min-h-[44px] px-3.5 rounded-[6px] text-[13px] font-semibold transition active:scale-95 ${
+      active
+        ? 'bg-emerald-600 text-white shadow-sm'
+        : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+    }`;
+
+  const rowsHtml = filteredTxs
+    .map((tx) => {
+      const isIncome = tx.type === 'income';
+      const catName = catMap.get(tx.categoryId)?.name || tx.category?.name || (isIncome ? 'Thu nhập' : 'Chi tiêu');
+      const walletName = walletMap.get(tx.walletId)?.name || tx.wallet?.name || '';
+      const purpose = tx.purposeId ? purposeMap.get(tx.purposeId) : null;
+      const dateText = String(tx.date || tx.txDate || '').slice(0, 10);
+      const amountText = `${isIncome ? '+' : '-'}${formatVnd(tx.amount, isHidden)}`;
+
+      return `
+        <div class="bg-white border border-slate-200/80 rounded-[6px] p-3.5 flex items-center justify-between gap-3">
+          <div class="min-w-0 flex-1 space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-[15px] font-bold text-slate-900 truncate">${escapeHtml(catName)}</span>
+              ${
+                purpose
+                  ? `<span class="inline-flex items-center px-2 py-0.5 rounded-[6px] bg-indigo-50 text-indigo-700 text-[13px] font-medium">${escapeHtml(purpose.name)}</span>`
+                  : ''
+              }
+            </div>
+            ${
+              tx.note
+                ? `<p class="text-[13px] text-slate-600 truncate">${escapeHtml(tx.note)}</p>`
+                : ''
+            }
+            <p class="text-[13px] text-slate-500">
+              ${escapeHtml(dateText)}${walletName ? ` • ${escapeHtml(walletName)}` : ''}
+            </p>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <span class="text-[15px] font-bold tabular-nums mr-1 ${
+              isIncome ? 'text-emerald-600' : 'text-rose-600'
+            }">${escapeHtml(amountText)}</span>
+            <button
+              type="button"
+              data-tx-edit="${escapeHtml(tx.id)}"
+              aria-label="Sửa giao dịch"
+              class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] border border-slate-200 text-slate-600 hover:bg-slate-50 active:scale-95 inline-flex items-center justify-center transition"
+            >
+              <i data-lucide="pencil" class="w-4 h-4"></i>
+            </button>
+            <button
+              type="button"
+              data-tx-delete="${escapeHtml(tx.id)}"
+              aria-label="Xóa giao dịch"
+              class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] border border-slate-200 text-rose-600 hover:bg-rose-50 active:scale-95 inline-flex items-center justify-center transition"
+            >
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  viewRoot.innerHTML = `
+    <div class="space-y-4">
+      <div class="bg-white border border-slate-200/80 rounded-[6px] p-4 space-y-3 shadow-card">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900">Sổ giao dịch</h2>
+            <p class="text-[13px] text-slate-500">${monthTxs.length} giao dịch trong tháng ${escapeHtml(month)}</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <input
+              type="month"
+              id="tx-month-input"
+              value="${escapeHtml(month)}"
+              class="min-h-[44px] px-3 rounded-[6px] border border-slate-200 bg-white text-[13px] font-semibold text-slate-700"
+            />
+            <button
+              type="button"
+              id="tx-add-btn"
+              class="min-h-[44px] px-4 rounded-[6px] bg-emerald-600 hover:bg-emerald-700 text-white text-[13px] font-semibold inline-flex items-center gap-1.5 active:scale-95 transition"
+            >
+              <i data-lucide="plus" class="w-4 h-4"></i>
+              <span>Thêm</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <div class="rounded-[6px] bg-emerald-50/70 border border-emerald-200/60 p-2.5">
+            <p class="text-[13px] text-emerald-700">Thu nhập</p>
+            <p class="text-[15px] font-bold text-emerald-700 tabular-nums">${escapeHtml(formatVnd(totalIncome, isHidden))}</p>
+          </div>
+          <div class="rounded-[6px] bg-rose-50/70 border border-rose-200/60 p-2.5">
+            <p class="text-[13px] text-rose-700">Chi tiêu</p>
+            <p class="text-[15px] font-bold text-rose-700 tabular-nums">${escapeHtml(formatVnd(totalExpense, isHidden))}</p>
+          </div>
+          <div class="rounded-[6px] bg-slate-50 border border-slate-200/80 p-2.5">
+            <p class="text-[13px] text-slate-600">Chênh lệch</p>
+            <p class="text-[15px] font-bold text-slate-900 tabular-nums">${escapeHtml(formatVnd(totalIncome - totalExpense, isHidden))}</p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" data-tx-filter="all" class="${filterBtnClass(txFilterType === 'all')}">Tất cả</button>
+          <button type="button" data-tx-filter="expense" class="${filterBtnClass(txFilterType === 'expense')}">Chi tiêu</button>
+          <button type="button" data-tx-filter="income" class="${filterBtnClass(txFilterType === 'income')}">Thu nhập</button>
+          <input
+            type="search"
+            id="tx-search-input"
+            value="${escapeHtml(txSearchQuery)}"
+            placeholder="Tìm ghi chú, danh mục, ví..."
+            class="flex-1 min-w-[180px] min-h-[44px] px-3 rounded-[6px] border border-slate-200 text-[15px] text-slate-800 placeholder:text-slate-400"
+          />
+        </div>
+      </div>
+
+      ${
+        filteredTxs.length > 0
+          ? `<div class="space-y-2.5">${rowsHtml}</div>`
+          : `<div class="bg-white border border-slate-200/80 rounded-[6px] p-6 text-center space-y-3">
+              <p class="text-[15px] font-semibold text-slate-700">Chưa có giao dịch phù hợp</p>
+              <p class="text-[13px] text-slate-500">Thử đổi bộ lọc hoặc thêm giao dịch mới cho tháng ${escapeHtml(month)}.</p>
+              <button
+                type="button"
+                id="tx-empty-add-btn"
+                class="min-h-[44px] px-4 rounded-[6px] bg-emerald-600 hover:bg-emerald-700 text-white text-[13px] font-semibold inline-flex items-center gap-1.5 active:scale-95 transition"
+              >
+                <i data-lucide="plus" class="w-4 h-4"></i>
+                <span>Ghi giao dịch đầu tiên</span>
+              </button>
+            </div>`
+      }
+    </div>
+  `;
+
+  viewRoot.querySelector('#tx-month-input')?.addEventListener('change', (e) => {
+    callbacks.onMonthChange(e.target.value);
+  });
+  viewRoot.querySelector('#tx-add-btn')?.addEventListener('click', () => {
+    callbacks.onAddTransaction();
+  });
+  viewRoot.querySelector('#tx-empty-add-btn')?.addEventListener('click', () => {
+    callbacks.onAddTransaction();
+  });
+  viewRoot.querySelectorAll('[data-tx-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      txFilterType = btn.getAttribute('data-tx-filter') || 'all';
+      renderCurrentRouteView();
+    });
+  });
+  viewRoot.querySelector('#tx-search-input')?.addEventListener('input', (e) => {
+    txSearchQuery = e.target.value || '';
+    const cursorPos = e.target.selectionStart;
+    renderCurrentRouteView();
+    const nextInput = document.getElementById('tx-search-input');
+    if (nextInput) {
+      nextInput.focus();
+      if (typeof cursorPos === 'number') {
+        nextInput.setSelectionRange(cursorPos, cursorPos);
+      }
+    }
+  });
+  viewRoot.querySelectorAll('[data-tx-edit]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      callbacks.onEditTransaction(btn.getAttribute('data-tx-edit'));
+    });
+  });
+  viewRoot.querySelectorAll('[data-tx-delete]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      callbacks.onDeleteTransaction(btn.getAttribute('data-tx-delete'));
+    });
+  });
+}
+
+/**
+ * Render Plan route strictly with 3 sub-tabs: budgets | goals | purposes.
+ */
+function renderPlanRouteView(viewRoot, viewState, callbacks) {
+  const safeSubTab = PLAN_SUB_TABS.has(currentPlanSubTab) ? currentPlanSubTab : 'budgets';
+  currentPlanSubTab = safeSubTab;
+  renderPlanAndSettingsView(viewRoot, { ...viewState, planSubTab: safeSubTab }, callbacks);
+  pruneLegacyPlanTabBar(viewRoot, 'plan');
+}
+
+/**
+ * Render Guard (Kiểm soát) route with 3 sub-tabs: cooling | radar | price.
+ */
+function renderGuardRouteView(viewRoot, viewState, callbacks) {
+  const sub = GUARD_SUB_TABS.has(currentGuardSubTab) ? currentGuardSubTab : 'cooling';
+  currentGuardSubTab = sub;
+  const isHidden = Boolean(viewState.isBalanceHidden);
+  const hourlyWage = Number(viewState.hourlyWage) || PSYCHOLOGY_DEFAULTS.DEFAULT_HOURLY_WAGE;
+  const month = viewState.selectedMonth || getCurrentMonthKey(new Date());
+
+  const guardTabs = [
+    { id: 'cooling', icon: 'snowflake', label: 'Đóng băng' },
+    { id: 'radar', icon: 'radar', label: 'Radar chi' },
+    { id: 'price', icon: 'clock', label: 'Giá theo giờ' },
+  ];
+
+  viewRoot.innerHTML = `
+    <div class="space-y-4">
+      <div class="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-[6px]" role="tablist" aria-label="Công cụ kiểm soát">
+        ${guardTabs
+          .map(
+            (tab) => `
+            <button
+              type="button"
+              role="tab"
+              aria-selected="${sub === tab.id ? 'true' : 'false'}"
+              data-guard-tab="${tab.id}"
+              class="min-h-[44px] px-2 rounded-[6px] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 transition active:scale-95 ${
+                sub === tab.id
+                  ? 'bg-white text-indigo-600 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }"
+            >
+              <i data-lucide="${tab.icon}" class="w-4 h-4 shrink-0"></i>
+              <span class="truncate">${tab.label}</span>
+            </button>`
+          )
+          .join('')}
+      </div>
+      <div id="guard-subview-root"></div>
+    </div>
+  `;
+
+  viewRoot.querySelectorAll('[data-guard-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextSub = btn.getAttribute('data-guard-tab');
+      if (nextSub) navigateTo('guard', nextSub);
+    });
+  });
+
+  const subRoot = viewRoot.querySelector('#guard-subview-root');
+  if (!subRoot) return;
+
+  if (sub === 'cooling') {
+    renderPlanAndSettingsView(subRoot, { ...viewState, planSubTab: 'cooling' }, callbacks);
+    pruneLegacyPlanTabBar(subRoot, 'solo');
+    return;
+  }
+
+  if (sub === 'radar') {
+    const expenses = (viewState.transactions || []).filter(
+      (tx) => tx?.type === 'expense' && String(tx?.date || tx?.txDate || '').startsWith(month)
+    );
+    const totalExpense = expenses.reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+    const totalHours = hourlyWage > 0 ? totalExpense / hourlyWage : 0;
+    const savedItems = (viewState.coolingVault || []).filter(
+      (item) => item?.status === COOLING_STATUSES.CANCELLED_SAVED
+    );
+    const savedAmount = savedItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+
+    const catMap = new Map((viewState.categories || []).map((c) => [c.id, c.name]));
+    const spentByCat = new Map();
+    expenses.forEach((tx) => {
+      const cid = tx.categoryId;
+      spentByCat.set(cid, (spentByCat.get(cid) || 0) + (Number(tx.amount) || 0));
+    });
+
+    const budgetAlerts = (viewState.budgets || [])
+      .filter((b) => !b.monthKey || b.monthKey === month)
+      .map((b) => {
+        const limit = Number(b.limitAmount ?? b.limit) || 0;
+        const spent = spentByCat.get(b.categoryId) || 0;
+        const ratio = limit > 0 ? spent / limit : 0;
+        return {
+          name: catMap.get(b.categoryId) || b.categoryId || 'Danh mục',
+          limit,
+          spent,
+          ratio,
+        };
+      })
+      .filter((item) => item.limit > 0 && item.ratio >= 0.8)
+      .sort((a, b) => b.ratio - a.ratio);
+
+    const topExpenses = [...expenses]
+      .sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0))
+      .slice(0, 5);
+
+    subRoot.innerHTML = `
+      <div class="space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="bg-white border border-slate-200/80 rounded-[6px] p-4">
+            <p class="text-[13px] text-slate-500">Tổng chi tháng ${escapeHtml(month)}</p>
+            <p class="text-lg font-bold text-rose-600 tabular-nums mt-1">${escapeHtml(formatVnd(totalExpense, isHidden))}</p>
+            <p class="text-[13px] text-slate-500 mt-1">≈ ${totalHours.toFixed(1)} giờ công</p>
+          </div>
+          <div class="bg-white border border-slate-200/80 rounded-[6px] p-4">
+            <p class="text-[13px] text-slate-500">Số khoản chi tiêu</p>
+            <p class="text-lg font-bold text-slate-900 tabular-nums mt-1">${expenses.length} giao dịch</p>
+            <p class="text-[13px] text-slate-500 mt-1">Theo dõi mật độ chi</p>
+          </div>
+          <div class="bg-white border border-slate-200/80 rounded-[6px] p-4">
+            <p class="text-[13px] text-slate-500">Đã kiềm chế được</p>
+            <p class="text-lg font-bold text-emerald-600 tabular-nums mt-1">${escapeHtml(formatVnd(savedAmount, isHidden))}</p>
+            <p class="text-[13px] text-slate-500 mt-1">${savedItems.length} lần hoãn mua</p>
+          </div>
+        </div>
+
+        <div class="bg-white border border-slate-200/80 rounded-[6px] p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-[15px] font-bold text-slate-900">Cảnh báo ngân sách (>= 80%)</h3>
+            <button
+              type="button"
+              id="radar-open-cooling"
+              class="min-h-[44px] px-3.5 rounded-[6px] bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[13px] font-semibold transition"
+            >
+              Mở kho đóng băng 48h
+            </button>
+          </div>
+          ${
+            budgetAlerts.length > 0
+              ? budgetAlerts
+                  .map((a) => {
+                    const pct = Math.round(a.ratio * 100);
+                    const over = a.ratio >= 1;
+                    return `
+                      <div class="p-3 rounded-[6px] border ${
+                        over ? 'bg-rose-50 border-rose-200' : 'bg-amber-50 border-amber-200'
+                      } flex items-center justify-between gap-3">
+                        <div class="min-w-0">
+                          <p class="text-[15px] font-semibold text-slate-900 truncate">${escapeHtml(a.name)}</p>
+                          <p class="text-[13px] text-slate-600">Đã chi ${escapeHtml(formatVnd(a.spent, isHidden))} / ${escapeHtml(formatVnd(a.limit, isHidden))}</p>
+                        </div>
+                        <span class="px-2.5 py-1 rounded-[6px] text-[13px] font-bold ${
+                          over ? 'bg-rose-600 text-white' : 'bg-amber-500 text-white'
+                        }">${pct}%</span>
+                      </div>`;
+                  })
+                  .join('')
+              : `<p class="text-[13px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-[6px] p-3">Các danh mục ngân sách trong tháng đang ở ngưỡng an toàn.</p>`
+          }
+        </div>
+
+        <div class="bg-white border border-slate-200/80 rounded-[6px] p-4 space-y-3">
+          <h3 class="text-[15px] font-bold text-slate-900">Top chi tiêu tác động lớn</h3>
+          ${
+            topExpenses.length > 0
+              ? topExpenses
+                  .map((tx) => {
+                    const amt = Number(tx.amount) || 0;
+                    const hrs = hourlyWage > 0 ? amt / hourlyWage : 0;
+                    const name = catMap.get(tx.categoryId) || tx.category?.name || 'Chi tiêu';
+                    return `
+                      <div class="flex items-center justify-between gap-3 py-2 border-b border-slate-100 last:border-b-0">
+                        <div class="min-w-0">
+                          <p class="text-[15px] font-semibold text-slate-800 truncate">${escapeHtml(name)}${tx.note ? ` — ${escapeHtml(tx.note)}` : ''}</p>
+                          <p class="text-[13px] text-slate-500">${escapeHtml(String(tx.date || tx.txDate || '').slice(0, 10))}</p>
+                        </div>
+                        <div class="text-right shrink-0">
+                          <p class="text-[15px] font-bold text-rose-600 tabular-nums">${escapeHtml(formatVnd(amt, isHidden))}</p>
+                          <p class="text-[13px] text-slate-500">${hrs.toFixed(1)} giờ công</p>
+                        </div>
+                      </div>`;
+                  })
+                  .join('')
+              : `<p class="text-[13px] text-slate-500">Chưa có khoản chi tiêu nào trong tháng ${escapeHtml(month)}.</p>`
+          }
+        </div>
+      </div>
+    `;
+
+    subRoot.querySelector('#radar-open-cooling')?.addEventListener('click', () => {
+      navigateTo('guard', 'cooling');
+    });
+    return;
+  }
+
+  // sub === 'price'
+  const parsedAmount = Math.max(0, Number(String(priceCalcAmount).replace(/[^\d]/g, '')) || 0);
+  const workHours = hourlyWage > 0 ? parsedAmount / hourlyWage : 0;
+  const workDays = workHours / 8;
+  const monthPct = (workHours / 160) * 100;
+  const advice =
+    parsedAmount <= 0
+      ? { cls: 'bg-slate-50 border-slate-200 text-slate-600', text: 'Nhập giá món đồ để quy đổi ra thời gian lao động của bạn.' }
+      : workHours < 2
+        ? { cls: 'bg-emerald-50 border-emerald-200 text-emerald-800', text: 'Tác động nhẹ (< 2 giờ công). Nếu cần thiết và đúng ngân sách, bạn có thể cân nhắc mua.' }
+        : workHours < 8
+          ? { cls: 'bg-amber-50 border-amber-200 text-amber-800', text: 'Cần cân nhắc (2–8 giờ công). Hãy kiểm tra mục tiêu và ngân sách trước khi chốt đơn.' }
+          : { cls: 'bg-rose-50 border-rose-200 text-rose-800', text: 'Chi phí cao (>= 1 ngày công). Khuyến nghị đưa vào Kho đóng băng 48 giờ để tránh mua bốc đồng.' };
+
+  subRoot.innerHTML = `
+    <div class="space-y-4">
+      <div class="bg-white border border-slate-200/80 rounded-[6px] p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-[15px] font-bold text-slate-900">Mức thu nhập theo giờ</h3>
+            <p class="text-[13px] text-slate-500">Hiện tại: <span class="font-bold text-slate-800">${escapeHtml(formatVnd(hourlyWage, false))}/giờ</span></p>
+          </div>
+          <form id="guard-wage-form" class="flex items-center gap-2">
+            <input
+              type="number"
+              id="guard-wage-input"
+              min="1000"
+              step="1000"
+              value="${escapeHtml(hourlyWage)}"
+              class="w-36 min-h-[44px] px-3 rounded-[6px] border border-slate-200 text-[15px] font-semibold text-slate-800"
+              aria-label="Lương theo giờ (VND)"
+            />
+            <button
+              type="submit"
+              class="min-h-[44px] px-4 rounded-[6px] bg-slate-900 hover:bg-slate-800 text-white text-[13px] font-semibold active:scale-95 transition"
+            >
+              Lưu
+            </button>
+          </form>
+        </div>
+      </div>
+
+      <div class="bg-white border border-slate-200/80 rounded-[6px] p-4 space-y-4">
+        <h3 class="text-[15px] font-bold text-slate-900">Quy đổi giá món đồ sang giờ làm việc</h3>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <input
+            type="text"
+            id="price-calc-label"
+            value="${escapeHtml(priceCalcLabel)}"
+            placeholder="Tên món đồ (VD: Tai nghe mới)"
+            class="min-h-[44px] px-3 rounded-[6px] border border-slate-200 text-[15px] text-slate-800"
+          />
+          <input
+            type="number"
+            id="price-calc-amount"
+            min="0"
+            step="1000"
+            value="${escapeHtml(priceCalcAmount)}"
+            placeholder="Giá tiền (VND)"
+            class="min-h-[44px] px-3 rounded-[6px] border border-slate-200 text-[15px] font-semibold text-slate-800"
+          />
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          ${[
+            { label: '200k', value: 200000 },
+            { label: '500k', value: 500000 },
+            { label: '1 triệu', value: 1000000 },
+            { label: '5 triệu', value: 5000000 },
+          ]
+            .map(
+              (preset) => `
+              <button
+                type="button"
+                data-price-preset="${preset.value}"
+                class="min-h-[44px] px-3.5 rounded-[6px] border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[13px] font-semibold text-slate-700 active:scale-95 transition"
+              >
+                ${preset.label}
+              </button>`
+            )
+            .join('')}
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <div class="rounded-[6px] bg-indigo-50 border border-indigo-200/80 p-3">
+            <p class="text-[13px] text-indigo-700">Số giờ làm</p>
+            <p id="price-out-hours" class="text-lg font-bold text-indigo-700 tabular-nums">${workHours.toFixed(1)} giờ</p>
+          </div>
+          <div class="rounded-[6px] bg-slate-50 border border-slate-200/80 p-3">
+            <p class="text-[13px] text-slate-600">Ngày công (8h)</p>
+            <p id="price-out-days" class="text-lg font-bold text-slate-900 tabular-nums">${workDays.toFixed(1)} ngày</p>
+          </div>
+          <div class="rounded-[6px] bg-slate-50 border border-slate-200/80 p-3">
+            <p class="text-[13px] text-slate-600">% tháng (160h)</p>
+            <p id="price-out-pct" class="text-lg font-bold text-slate-900 tabular-nums">${monthPct.toFixed(1)}%</p>
+          </div>
+        </div>
+
+        <div id="price-out-advice" class="rounded-[6px] border p-3 text-[13px] leading-relaxed ${advice.cls}">
+          ${escapeHtml(advice.text)}
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          <button
+            type="button"
+            id="price-go-cooling"
+            class="min-h-[44px] px-4 rounded-[6px] bg-indigo-600 hover:bg-indigo-700 text-white text-[13px] font-semibold active:scale-95 transition"
+          >
+            Vào kho đóng băng 48h
+          </button>
+          <button
+            type="button"
+            id="price-add-tx"
+            class="min-h-[44px] px-4 rounded-[6px] border border-slate-200 hover:bg-slate-50 text-slate-700 text-[13px] font-semibold active:scale-95 transition"
+          >
+            Ghi giao dịch
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  subRoot.querySelector('#guard-wage-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const val = Number(subRoot.querySelector('#guard-wage-input')?.value);
+    if (!Number.isFinite(val) || val <= 0) {
+      showToast('Vui lòng nhập mức thu nhập theo giờ hợp lệ.', 'warning');
+      return;
+    }
+    await callbacks.onSaveHourlyWage(val);
+  });
+
+  subRoot.querySelector('#price-calc-label')?.addEventListener('input', (e) => {
+    priceCalcLabel = e.target.value || '';
+  });
+
+  const updatePriceOutputs = () => {
+    const amt = Math.max(0, Number(String(priceCalcAmount).replace(/[^\d]/g, '')) || 0);
+    const hrs = hourlyWage > 0 ? amt / hourlyWage : 0;
+    const days = hrs / 8;
+    const pct = (hrs / 160) * 100;
+    const adv =
+      amt <= 0
+        ? { cls: 'bg-slate-50 border-slate-200 text-slate-600', text: 'Nhập giá món đồ để quy đổi ra thời gian lao động của bạn.' }
+        : hrs < 2
+          ? { cls: 'bg-emerald-50 border-emerald-200 text-emerald-800', text: 'Tác động nhẹ (< 2 giờ công). Nếu cần thiết và đúng ngân sách, bạn có thể cân nhắc mua.' }
+          : hrs < 8
+            ? { cls: 'bg-amber-50 border-amber-200 text-amber-800', text: 'Cần cân nhắc (2–8 giờ công). Hãy kiểm tra mục tiêu và ngân sách trước khi chốt đơn.' }
+            : { cls: 'bg-rose-50 border-rose-200 text-rose-800', text: 'Chi phí cao (>= 1 ngày công). Khuyến nghị đưa vào Kho đóng băng 48 giờ để tránh mua bốc đồng.' };
+
+    const hoursEl = subRoot.querySelector('#price-out-hours');
+    const daysEl = subRoot.querySelector('#price-out-days');
+    const pctEl = subRoot.querySelector('#price-out-pct');
+    const advEl = subRoot.querySelector('#price-out-advice');
+    if (hoursEl) hoursEl.textContent = `${hrs.toFixed(1)} giờ`;
+    if (daysEl) daysEl.textContent = `${days.toFixed(1)} ngày`;
+    if (pctEl) pctEl.textContent = `${pct.toFixed(1)}%`;
+    if (advEl) {
+      advEl.className = `rounded-[6px] border p-3 text-[13px] leading-relaxed ${adv.cls}`;
+      advEl.textContent = adv.text;
+    }
+  };
+
+  subRoot.querySelector('#price-calc-amount')?.addEventListener('input', (e) => {
+    priceCalcAmount = e.target.value || '';
+    updatePriceOutputs();
+  });
+
+  subRoot.querySelectorAll('[data-price-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      priceCalcAmount = btn.getAttribute('data-price-preset') || '';
+      const input = subRoot.querySelector('#price-calc-amount');
+      if (input) input.value = priceCalcAmount;
+      updatePriceOutputs();
+    });
+  });
+
+  subRoot.querySelector('#price-go-cooling')?.addEventListener('click', () => {
+    navigateTo('guard', 'cooling');
+  });
+  subRoot.querySelector('#price-add-tx')?.addEventListener('click', () => {
+    callbacks.onAddTransaction();
+  });
+}
+
+/**
+ * Render Me (Tôi) route: compact profile header + legacy settings view.
+ */
+function renderMeRouteView(viewRoot, viewState, callbacks) {
+  const displayName = getDisplayName();
+  const email = currentUser?.email || '';
+  const isHidden = Boolean(viewState.isBalanceHidden);
+
+  viewRoot.innerHTML = `
+    <div class="space-y-4">
+      <div class="bg-white border border-slate-200/80 rounded-[6px] p-4 flex flex-wrap items-center justify-between gap-3 shadow-card">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+            <i data-lucide="user" class="w-5 h-5"></i>
+          </div>
+          <div class="min-w-0">
+            <h2 class="text-[15px] font-bold text-slate-900 truncate">${escapeHtml(displayName)}</h2>
+            <p class="text-[13px] text-slate-500 truncate">${escapeHtml(email || 'Tài khoản FinFlow Cloud')}</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            id="me-toggle-privacy"
+            class="min-h-[44px] px-3.5 rounded-[6px] border border-slate-200 bg-white hover:bg-slate-50 text-[13px] font-semibold text-slate-700 inline-flex items-center gap-1.5 active:scale-95 transition"
+          >
+            <i data-lucide="${isHidden ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>
+            <span>${isHidden ? 'Hiện số dư' : 'Ẩn số dư'}</span>
+          </button>
+          <button
+            type="button"
+            id="me-logout-btn"
+            class="min-h-[44px] px-3.5 rounded-[6px] bg-rose-50 hover:bg-rose-100 text-rose-700 text-[13px] font-semibold inline-flex items-center gap-1.5 active:scale-95 transition"
+          >
+            <i data-lucide="log-out" class="w-4 h-4"></i>
+            <span>Đăng xuất</span>
+          </button>
+        </div>
+      </div>
+      <div id="me-settings-root"></div>
+    </div>
+  `;
+
+  viewRoot.querySelector('#me-toggle-privacy')?.addEventListener('click', () => {
+    callbacks.onToggleBalanceVisibility();
+  });
+  viewRoot.querySelector('#me-logout-btn')?.addEventListener('click', () => {
+    callbacks.onLogout();
+  });
+
+  const settingsRoot = viewRoot.querySelector('#me-settings-root');
+  if (settingsRoot) {
+    renderPlanAndSettingsView(settingsRoot, { ...viewState, planSubTab: 'settings' }, callbacks);
+    pruneLegacyPlanTabBar(settingsRoot, 'solo');
+  }
+}
+
+/**
  * Render only the active SPA route inside #finflow-view-root.
  */
 function renderCurrentRouteView() {
@@ -1093,101 +2146,205 @@ function renderCurrentRouteView() {
   const viewState = buildViewState();
   const callbacks = buildViewCallbacks();
 
-  if (currentRoute === 'report') {
-    renderReportView(viewRoot, viewState, callbacks);
+  if (currentRoute === 'transactions') {
+    renderTransactionsRouteView(viewRoot, viewState, callbacks);
   } else if (currentRoute === 'plan') {
-    renderPlanAndSettingsView(viewRoot, viewState, callbacks);
+    renderPlanRouteView(viewRoot, viewState, callbacks);
+  } else if (currentRoute === 'guard') {
+    renderGuardRouteView(viewRoot, viewState, callbacks);
+  } else if (currentRoute === 'me') {
+    renderMeRouteView(viewRoot, viewState, callbacks);
   } else {
-    renderDashboardView(viewRoot, viewState, callbacks);
+    renderDashboardRouteView(viewRoot, viewState, callbacks);
   }
 
   window.lucide?.createIcons();
 }
 
 /**
- * Render the authenticated mobile-first SPA shell (header, main view root, bottom nav).
+ * Render the authenticated responsive SPA shell (desktop sidebar, header, main view root, mobile bottom nav).
  */
 function renderAuthenticatedShell() {
   if (!currentUser || !appState) return;
   const mount = resolveAppRoot();
   const displayName = getDisplayName();
-  const isSettingsActive = currentRoute === 'plan' && currentPlanSubTab === 'settings';
-  const isPlanActive = currentRoute === 'plan' && currentPlanSubTab !== 'settings';
+  const isHidden = Boolean(appState?.preferences?.isBalanceHidden);
 
-  const navBtnClass = (active) =>
-    `min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-2 rounded-[6px] active:scale-95 transition ${
-      active ? 'text-indigo-600 font-bold' : 'text-slate-400 hover:text-slate-600 font-medium'
+  const navItems = [
+    { id: 'dashboard', icon: 'layout-dashboard', label: 'Tổng quan', title: 'Tổng quan tài chính' },
+    { id: 'transactions', icon: 'arrow-left-right', label: 'Giao dịch', title: 'Sổ giao dịch' },
+    { id: 'plan', icon: 'target', label: 'Kế hoạch', title: 'Kế hoạch & Ngân sách' },
+    { id: 'guard', icon: 'shield-alert', label: 'Kiểm soát', title: 'Kiểm soát chi tiêu' },
+    { id: 'me', icon: 'user', label: 'Tôi', title: 'Tài khoản & Cài đặt' },
+  ];
+  const activeNav = navItems.find((item) => item.id === currentRoute) || navItems[0];
+
+  const desktopNavClass = (active) =>
+    `w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-[6px] text-[15px] transition ${
+      active
+        ? 'bg-emerald-50 text-emerald-700 font-bold'
+        : 'font-medium text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
+    }`;
+
+  const mobileNavClass = (active) =>
+    `min-w-[44px] min-h-[44px] rounded-[6px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 text-[13px] leading-tight active:scale-95 transition ${
+      active ? 'text-emerald-600 font-bold' : 'text-slate-500 hover:text-slate-800 font-medium'
     }`;
 
   mount.innerHTML = `
     <div class="min-h-[100dvh] bg-slate-50 text-slate-900 flex flex-col">
-      <!-- Layer 1: Fixed/Sticky Top Header -->
-      <header class="sticky top-0 z-30 pt-[env(safe-area-inset-top)] bg-white/90 backdrop-blur-md border-b border-slate-200/80">
-        <div class="max-w-lg mx-auto px-4 h-14 flex items-center justify-between">
-          <button type="button" data-nav-route="dashboard" class="min-h-[44px] flex items-center gap-2.5 text-left active:scale-95 transition">
-            <span class="w-9 h-9 rounded-[6px] bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shadow-sm">
-              <i data-lucide="wallet" class="w-4 h-4"></i>
-            </span>
-            <div>
-              <span class="text-lg font-extrabold tracking-tight text-slate-900 leading-tight">FinFlow</span>
-              <span class="block text-[13px] font-medium text-emerald-600 leading-none">Cloud Sync</span>
+      <!-- Desktop Fixed Sidebar -->
+      <aside
+        class="hidden md:flex md:flex-col md:w-64 lg:w-72 md:fixed md:inset-y-0 bg-white border-r border-slate-200/80 z-30"
+        aria-label="Thanh điều hướng máy tính"
+      >
+        <div class="px-4 pt-6 pb-5 border-b border-slate-100">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-[6px] bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-sm">
+              <i data-lucide="wallet" class="w-5 h-5"></i>
             </div>
-          </button>
-
-          <div class="flex items-center gap-2">
-            <span class="hidden xs:inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] bg-slate-100 text-slate-700 text-[13px] font-semibold max-w-[140px] truncate">
-              <i data-lucide="user" class="w-3.5 h-3.5 text-indigo-600 shrink-0"></i>
-              <span class="truncate">${escapeHtml(displayName)}</span>
-            </span>
-            <button
-              type="button"
-              id="header-lock-btn"
-              title="Đăng xuất"
-              aria-label="Đăng xuất"
-              class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] bg-slate-100 text-slate-600 hover:bg-rose-50 hover:text-rose-600 active:scale-95 flex items-center justify-center transition"
-            >
-              <i data-lucide="log-out" class="w-4 h-4"></i>
-            </button>
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span class="text-lg font-extrabold tracking-tight text-slate-900">FinFlow</span>
+                <span class="inline-flex items-center px-1.5 py-0.5 rounded-[6px] text-[13px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200/70">Cloud</span>
+              </div>
+              <p class="text-[13px] text-slate-500 truncate">${escapeHtml(displayName)}</p>
+            </div>
           </div>
+
+          <button
+            type="button"
+            data-action="open-add-transaction"
+            class="mt-5 w-full min-h-[44px] h-11 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[6px] bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-[15px] font-semibold shadow-sm transition"
+          >
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>Thêm giao dịch</span>
+          </button>
         </div>
-      </header>
 
-      <!-- Layer 2: Smooth Scrollable Content Region -->
-      <main id="finflow-view-root" class="flex-1 w-full max-w-lg mx-auto px-4 pt-4 pb-28"></main>
+        <nav class="flex-1 px-3 py-4 space-y-1 overflow-y-auto" aria-label="Menu chính">
+          ${navItems
+            .map(
+              (item) => `
+              <button
+                type="button"
+                data-nav-route="${item.id}"
+                class="${desktopNavClass(currentRoute === item.id)}"
+              >
+                <i data-lucide="${item.icon}" class="w-5 h-5 shrink-0"></i>
+                <span>${item.label}</span>
+              </button>`
+            )
+            .join('')}
+        </nav>
 
-      <!-- Layer 3: Floating Bottom Navigation -->
-      <nav aria-label="Điều hướng chính" class="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 pb-[env(safe-area-inset-bottom)]">
-        <div class="max-w-lg mx-auto px-2 h-16 grid grid-cols-5 items-center">
-          <button type="button" data-nav-route="dashboard" class="${navBtnClass(currentRoute === 'dashboard')}">
-            <i data-lucide="layout-dashboard" class="w-5 h-5"></i>
-            <span class="text-[10px]">Tổng quan</span>
+        <div class="p-4 border-t border-slate-100 space-y-2.5 bg-slate-50/70">
+          <button
+            type="button"
+            data-action="toggle-privacy"
+            class="w-full min-h-[44px] h-11 inline-flex items-center justify-center gap-2 px-3 py-2 rounded-[6px] bg-white border border-slate-200 hover:bg-slate-100 text-[13px] font-semibold text-slate-700 transition"
+          >
+            <i data-lucide="${isHidden ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>
+            <span>${isHidden ? 'Hiện số dư' : 'Ẩn số dư'}</span>
           </button>
-
-          <button type="button" data-nav-route="report" class="${navBtnClass(currentRoute === 'report')}">
-            <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
-            <span class="text-[10px]">Báo cáo</span>
+          <button
+            type="button"
+            data-action="logout"
+            class="w-full min-h-[44px] h-11 inline-flex items-center justify-center gap-2 px-3 py-2 rounded-[6px] bg-white border border-slate-200 hover:bg-rose-50 hover:text-rose-600 text-[13px] font-semibold text-slate-700 transition"
+          >
+            <i data-lucide="log-out" class="w-4 h-4"></i>
+            <span>Đăng xuất</span>
           </button>
+        </div>
+      </aside>
 
-          <div class="flex items-center justify-center">
-            <button
-              type="button"
-              id="fab-add-transaction"
-              aria-label="Ghi chép giao dịch mới"
-              class="-mt-6 w-14 h-14 rounded-full bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-lg shadow-indigo-500/30 flex items-center justify-center hover:brightness-110 active:scale-95 transition"
-            >
-              <i data-lucide="plus" class="w-6 h-6"></i>
+      <!-- Main Column -->
+      <div class="md:pl-64 lg:pl-72 min-h-[100dvh] flex flex-col">
+        <!-- Mobile Top Header -->
+        <header class="md:hidden sticky top-0 z-30 pt-[env(safe-area-inset-top)] bg-white/90 backdrop-blur-md border-b border-slate-200/80">
+          <div class="px-4 h-14 flex items-center justify-between gap-2">
+            <button type="button" data-nav-route="dashboard" class="min-h-[44px] flex items-center gap-2.5 text-left active:scale-95 transition min-w-0">
+              <span class="w-9 h-9 rounded-[6px] bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-sm shrink-0">
+                <i data-lucide="wallet" class="w-4 h-4"></i>
+              </span>
+              <span class="text-lg font-bold text-slate-900 truncate">${escapeHtml(activeNav.label)}</span>
             </button>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                data-action="toggle-privacy"
+                aria-label="${isHidden ? 'Hiện số dư' : 'Ẩn số dư'}"
+                class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] text-slate-600 hover:bg-slate-100 active:scale-95 flex items-center justify-center transition"
+              >
+                <i data-lucide="${isHidden ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>
+              </button>
+              <button
+                type="button"
+                id="header-lock-btn"
+                data-action="logout"
+                title="Đăng xuất"
+                aria-label="Đăng xuất"
+                class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] bg-slate-100 text-slate-600 hover:bg-rose-50 hover:text-rose-600 active:scale-95 flex items-center justify-center transition"
+              >
+                <i data-lucide="log-out" class="w-4 h-4"></i>
+              </button>
+            </div>
           </div>
+        </header>
 
-          <button type="button" data-nav-route="plan" class="${navBtnClass(isPlanActive)}">
-            <i data-lucide="target" class="w-5 h-5"></i>
-            <span class="text-[10px]">Kế hoạch</span>
-          </button>
+        <!-- Desktop Top Bar -->
+        <header class="hidden md:flex sticky top-0 z-20 bg-white/85 backdrop-blur-md border-b border-slate-200/80">
+          <div class="w-full max-w-5xl mx-auto px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+            <h1 class="text-xl font-bold tracking-tight text-slate-900 truncate">${escapeHtml(activeNav.title)}</h1>
+            <div class="flex items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                data-action="toggle-privacy"
+                class="min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] border border-slate-200 bg-white hover:bg-slate-50 text-[13px] font-semibold text-slate-700 transition"
+              >
+                <i data-lucide="${isHidden ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>
+                <span>${isHidden ? 'Hiện số dư' : 'Ẩn số dư'}</span>
+              </button>
+              <button
+                type="button"
+                data-action="logout"
+                class="min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 text-[13px] font-semibold text-slate-700 transition"
+              >
+                <i data-lucide="log-out" class="w-4 h-4"></i>
+                <span>Đăng xuất</span>
+              </button>
+            </div>
+          </div>
+        </header>
 
-          <button type="button" data-nav-route="settings" class="${navBtnClass(isSettingsActive)}">
-            <i data-lucide="settings" class="w-5 h-5"></i>
-            <span class="text-[10px]">Cài đặt</span>
+        <!-- Main View Root -->
+        <main id="finflow-view-root" class="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-36 md:pb-8"></main>
+      </div>
+
+      <!-- Mobile Bottom Navigation with Floating Center "+" Button -->
+      <nav aria-label="Điều hướng chính" class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 pb-[env(safe-area-inset-bottom)]">
+        <div class="pointer-events-none absolute -top-14 inset-x-0 flex justify-center">
+          <button
+            type="button"
+            id="fab-add-transaction"
+            data-action="open-add-transaction"
+            aria-label="Ghi chép giao dịch mới"
+            class="pointer-events-auto w-12 h-12 min-w-[44px] min-h-[44px] rounded-[6px] bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg ring-4 ring-white flex items-center justify-center active:scale-95 transition"
+          >
+            <i data-lucide="plus" class="w-6 h-6"></i>
           </button>
+        </div>
+        <div class="max-w-lg mx-auto px-1 py-1 grid grid-cols-5 items-center">
+          ${navItems
+            .map(
+              (item) => `
+              <button type="button" data-nav-route="${item.id}" class="${mobileNavClass(currentRoute === item.id)}">
+                <i data-lucide="${item.icon}" class="w-5 h-5"></i>
+                <span class="text-[13px] leading-tight whitespace-nowrap truncate max-w-full">${item.label}</span>
+              </button>`
+            )
+            .join('')}
         </div>
       </nav>
     </div>
@@ -1200,12 +2357,22 @@ function renderAuthenticatedShell() {
     });
   });
 
-  mount.querySelector('#fab-add-transaction')?.addEventListener('click', () => {
-    activeTxModalController = openTransactionModal(buildViewState(), null, handleSaveTransaction);
+  mount.querySelectorAll('[data-action="open-add-transaction"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeTxModalController = openTransactionModal(buildViewState(), null, handleSaveTransaction);
+    });
   });
 
-  mount.querySelector('#header-lock-btn')?.addEventListener('click', () => {
-    performLogout({ noticeMessage: 'Đã đăng xuất tài khoản.' });
+  mount.querySelectorAll('[data-action="toggle-privacy"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      buildViewCallbacks().onToggleBalanceVisibility();
+    });
+  });
+
+  mount.querySelectorAll('[data-action="logout"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      performLogout({ noticeMessage: 'Đã đăng xuất tài khoản.' });
+    });
   });
 
   renderCurrentRouteView();
@@ -1389,7 +2556,7 @@ function bindAuthStateListener() {
 async function bootApplication() {
   if (!isHashListenerBound) {
     window.addEventListener('hashchange', () => {
-      if (!currentUser || !appState) return;
+      if (isInternalHashUpdate || !currentUser || !appState) return;
       syncRouteFromHash();
       renderAuthenticatedShell();
     });

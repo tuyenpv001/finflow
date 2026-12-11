@@ -97,8 +97,8 @@
                     </div>
                     <div class="min-w-0">
                         <div class="flex items-center gap-1.5">
-                            <span class="text-lg font-extrabold tracking-tight text-slate-900">FinFlow</span>
-                            <span class="inline-flex items-center px-1.5 py-0.5 rounded-[6px] text-[13px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200/70">AES-256</span>
+                            <span class="whitespace-nowrap text-lg font-extrabold tracking-tight text-slate-900">FinFlow</span>
+                            <span class="inline-flex shrink-0 whitespace-nowrap items-center px-1.5 py-0.5 rounded-[6px] text-[13px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200/70">AES-256</span>
                         </div>
                         <p class="text-[13px] text-slate-500 truncate">Ví cá nhân mã hóa cục bộ</p>
                     </div>
@@ -146,11 +146,20 @@
 
                 <button
                     type="button"
-                    data-nav-tab="report"
+                    data-nav-tab="guard"
                     class="w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-[6px] text-[15px] font-medium text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 transition"
                 >
-                    <i data-lucide="pie-chart" class="w-5 h-5 shrink-0"></i>
-                    <span>Báo cáo</span>
+                    <i data-lucide="shield-alert" class="w-5 h-5 shrink-0"></i>
+                    <span>Kiểm soát</span>
+                </button>
+
+                <button
+                    type="button"
+                    data-nav-tab="me"
+                    class="w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-[6px] text-[15px] font-medium text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 transition"
+                >
+                    <i data-lucide="user" class="w-5 h-5 shrink-0"></i>
+                    <span>Tôi</span>
                 </button>
             </nav>
 
@@ -164,11 +173,11 @@
                         title="Ẩn/hiện số dư"
                     >
                         <i data-lucide="eye" class="w-4 h-4"></i>
-                        <span data-privacy-label>Ẩn số dư</span>
+                        <span class="whitespace-nowrap" data-privacy-label>Ẩn số dư</span>
                     </button>
                     <button
                         type="button"
-                        data-action="open-settings"
+                        data-nav-tab="me"
                         class="w-11 h-11 min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-2 rounded-[6px] bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 transition"
                         title="Cài đặt & Sao lưu"
                         aria-label="Cài đặt và sao lưu dữ liệu"
@@ -180,7 +189,7 @@
                 <div class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-[6px] bg-white border border-slate-200/80">
                     <div class="min-w-0">
                         <p id="sidebar-user-name" class="text-[15px] font-bold text-slate-800 truncate">Ví FinFlow</p>
-                        <p class="text-[13px] text-slate-500 flex items-center gap-1">
+                        <p class="text-[13px] text-slate-500 flex items-center gap-1 whitespace-nowrap">
                             <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-600"></i>
                             <span>Tự khóa: <span id="session-timer-badge" class="font-semibold tabular-nums">15:00</span></span>
                         </p>
@@ -192,7 +201,7 @@
                         title="Khóa ứng dụng ngay"
                     >
                         <i data-lucide="lock" class="w-4 h-4"></i>
-                        <span>Khóa</span>
+                        <span class="whitespace-nowrap">Khóa</span>
                     </button>
                 </div>
             </div>
@@ -224,7 +233,7 @@
                         </button>
                         <button
                             type="button"
-                            data-action="open-settings"
+                            data-nav-tab="me"
                             class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] inline-flex items-center justify-center text-slate-600 hover:bg-slate-100 active:scale-95 transition"
                             aria-label="Cài đặt và sao lưu"
                             title="Cài đặt & Sao lưu"
@@ -260,7 +269,7 @@
                             class="min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] border border-slate-200 bg-white hover:bg-slate-50 text-[15px] font-semibold text-slate-700 transition"
                         >
                             <i data-lucide="eye" class="w-4 h-4"></i>
-                            <span data-privacy-label>Ẩn số dư</span>
+                            <span class="whitespace-nowrap" data-privacy-label>Ẩn số dư</span>
                         </button>
 
                         <button
@@ -276,11 +285,12 @@
             </header>
 
             <!-- Main View Regions (Layer 2) -->
-            <main id="main-content" class="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 pb-28 md:pb-8">
+            <main id="main-content" class="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 pb-36 md:pb-8">
                 <section id="view-dashboard" data-view="dashboard"></section>
                 <section id="view-transactions" data-view="transactions" class="hidden"></section>
                 <section id="view-plan" data-view="plan" class="hidden"></section>
-                <section id="view-report" data-view="report" class="hidden"></section>
+                <section id="view-guard" data-view="guard" class="hidden"></section>
+                <section id="view-me" data-view="me" class="hidden"></section>
             </main>
         </div>
 
@@ -290,55 +300,61 @@
             class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-lg border-t border-slate-200/90 pb-[env(safe-area-inset-bottom)]"
             aria-label="Điều hướng chính di động"
         >
-            <div class="grid grid-cols-5 items-end px-2 pt-1.5 pb-1">
+            <div class="pointer-events-none absolute -top-14 inset-x-0 flex justify-center">
+                <button
+                    id="btn-mobile-add-tx"
+                    type="button"
+                    data-action="open-add-transaction"
+                    class="pointer-events-auto w-12 h-12 min-w-[44px] min-h-[44px] rounded-[6px] bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white ring-4 ring-white ff-fab-shadow inline-flex items-center justify-center transition-transform"
+                    aria-label="Thêm giao dịch mới"
+                >
+                    <i data-lucide="plus" class="w-6 h-6 stroke-[2.5]"></i>
+                </button>
+            </div>
+            <div class="grid grid-cols-5 items-center px-1 py-1">
                 <button
                     type="button"
                     data-nav-tab="dashboard"
-                    class="nav-item-active min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 text-[11px] text-slate-500 active:scale-95 transition"
+                    class="nav-item-active min-w-[44px] min-h-[44px] rounded-[6px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 text-[13px] leading-tight text-slate-500 active:scale-95 transition"
                 >
                     <i data-lucide="layout-dashboard" class="w-5 h-5"></i>
-                    <span>Tổng quan</span>
+                    <span class="text-[13px] leading-tight whitespace-nowrap truncate max-w-full">Tổng quan</span>
                 </button>
 
                 <button
                     type="button"
                     data-nav-tab="transactions"
-                    class="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium text-slate-500 active:scale-95 transition"
+                    class="min-w-[44px] min-h-[44px] rounded-[6px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 text-[13px] leading-tight font-medium text-slate-500 active:scale-95 transition"
                 >
                     <i data-lucide="arrow-left-right" class="w-5 h-5"></i>
-                    <span>Giao dịch</span>
+                    <span class="text-[13px] leading-tight whitespace-nowrap truncate max-w-full">Giao dịch</span>
                 </button>
-
-                <!-- Center Protruding "+" Action Button -->
-                <div class="flex flex-col items-center justify-end">
-                    <button
-                        id="btn-mobile-add-tx"
-                        type="button"
-                        data-action="open-add-transaction"
-                        class="-mt-7 w-14 h-14 rounded-full bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white ring-4 ring-white ff-fab-shadow inline-flex items-center justify-center transition-transform"
-                        aria-label="Thêm giao dịch mới"
-                    >
-                        <i data-lucide="plus" class="w-7 h-7 stroke-[2.5]"></i>
-                    </button>
-                    <span class="text-[10px] font-semibold text-emerald-700 mt-0.5">Thêm</span>
-                </div>
 
                 <button
                     type="button"
                     data-nav-tab="plan"
-                    class="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium text-slate-500 active:scale-95 transition"
+                    class="min-w-[44px] min-h-[44px] rounded-[6px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 text-[13px] leading-tight font-medium text-slate-500 active:scale-95 transition"
                 >
                     <i data-lucide="target" class="w-5 h-5"></i>
-                    <span>Kế hoạch</span>
+                    <span class="text-[13px] leading-tight whitespace-nowrap truncate max-w-full">Kế hoạch</span>
                 </button>
 
                 <button
                     type="button"
-                    data-nav-tab="report"
-                    class="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium text-slate-500 active:scale-95 transition"
+                    data-nav-tab="guard"
+                    class="min-w-[44px] min-h-[44px] rounded-[6px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 text-[13px] leading-tight font-medium text-slate-500 active:scale-95 transition"
                 >
-                    <i data-lucide="pie-chart" class="w-5 h-5"></i>
-                    <span>Báo cáo</span>
+                    <i data-lucide="shield-alert" class="w-5 h-5"></i>
+                    <span class="text-[13px] leading-tight whitespace-nowrap truncate max-w-full">Kiểm soát</span>
+                </button>
+
+                <button
+                    type="button"
+                    data-nav-tab="me"
+                    class="min-w-[44px] min-h-[44px] rounded-[6px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 text-[13px] leading-tight font-medium text-slate-500 active:scale-95 transition"
+                >
+                    <i data-lucide="user" class="w-5 h-5"></i>
+                    <span class="text-[13px] leading-tight whitespace-nowrap truncate max-w-full">Tôi</span>
                 </button>
             </div>
         </nav>
