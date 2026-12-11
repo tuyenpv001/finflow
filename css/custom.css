@@ -18,14 +18,15 @@
 
 html,
 body {
+    height: 100dvh;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
     font-family: var(--ff-font-sans);
     -webkit-tap-highlight-color: transparent;
-    overscroll-behavior-y: contain;
+    overscroll-behavior: none;
     text-rendering: optimizeLegibility;
-}
-
-body {
-    overflow-x: hidden;
 }
 
 .font-display {
@@ -63,7 +64,9 @@ body {
    ========================================================================== */
 #app-root[hidden],
 #app-root.is-locked,
-#auth-root[hidden] {
+#auth-root[hidden],
+#app-container-finflow.hidden,
+#os-external-app-root.hidden {
     display: none !important;
 }
 
@@ -348,16 +351,14 @@ aside .nav-item-active {
 @keyframes os-app-mount {
     0% {
         opacity: 0;
-        transform: scale(0.985);
     }
     100% {
         opacity: 1;
-        transform: scale(1);
     }
 }
 
 .animate-app-mount {
-    animation: os-app-mount 180ms var(--ff-ease-out) forwards;
+    animation: os-app-mount 180ms var(--ff-ease-out);
 }
 
 @keyframes os-sheet-up {
@@ -464,6 +465,116 @@ aside .nav-item-active {
 }
 
 /* ==========================================================================
+   Calendar & Maintenance V4 Timeline Pulse & Deep-Link Highlight
+   ========================================================================== */
+@keyframes cal-now-pulse {
+    0%,
+    100% {
+        box-shadow: 0 0 0 0 rgba(79, 70, 229, 0.45);
+    }
+    50% {
+        box-shadow: 0 0 0 6px rgba(79, 70, 229, 0);
+    }
+}
+
+.now-dot {
+    animation: cal-now-pulse 2s infinite;
+}
+
+@keyframes cal-focus-flash {
+    0%,
+    100% {
+        box-shadow: 0 0 0 0 rgba(99, 102, 241, 0);
+    }
+    25%,
+    65% {
+        box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.55);
+    }
+}
+
+.calendar-focus-highlight {
+    animation: cal-focus-flash 1.8s var(--ff-ease-out) 1;
+}
+
+/* ==========================================================================
+   Study V9 — Learning Reels, 3D Holo Card, Book Highlighter & Stamp
+   ========================================================================== */
+.font-book {
+    font-family: 'Newsreader', Georgia, serif;
+}
+
+.study-reel-container {
+    scroll-snap-type: y mandatory;
+    scroll-behavior: smooth;
+    overscroll-behavior-y: contain;
+}
+
+.study-reel-slide {
+    height: 100%;
+    min-height: 100%;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+}
+
+.holo-card {
+    transform-style: preserve-3d;
+    transition: transform 0.15s ease-out;
+    background: linear-gradient(135deg, #141416 0%, #0A0A0C 100%);
+}
+
+.holo-glare {
+    background: radial-gradient(circle at var(--mx, 50%) var(--my, 50%), rgba(204, 255, 0, 0.16) 0%, transparent 60%);
+}
+
+.highlight-ink {
+    background: linear-gradient(90deg, #CCFF00 50%, transparent 50%);
+    background-size: 200% 100%;
+    background-position: 100% 0;
+    transition: background-position 0.65s cubic-bezier(0.22, 1, 0.36, 1), color 0.3s ease;
+}
+
+.highlight-ink.active {
+    background-position: 0 0;
+    color: #050505;
+}
+
+@keyframes study-stamp-slam {
+    0% {
+        transform: scale(2.2) rotate(-14deg);
+        opacity: 0;
+    }
+    70% {
+        transform: scale(0.95) rotate(-8deg);
+        opacity: 1;
+    }
+    100% {
+        transform: scale(1) rotate(-8deg);
+        opacity: 1;
+    }
+}
+
+.study-stamp-active {
+    animation: study-stamp-slam 0.32s var(--ff-ease-out) forwards;
+}
+
+@keyframes study-shake {
+    0%,
+    100% {
+        transform: translateX(0);
+    }
+    25% {
+        transform: translateX(-6px);
+    }
+    75% {
+        transform: translateX(6px);
+    }
+}
+
+.study-shake {
+    animation: study-shake 0.25s ease-in-out;
+}
+
+/* ==========================================================================
    Accessibility: Reduced Motion
    ========================================================================== */
 @media (prefers-reduced-motion: reduce) {
@@ -483,7 +594,13 @@ aside .nav-item-active {
     .xp-float,
     .particle,
     .animate-card,
-    .animate-bump {
+    .animate-bump,
+    .now-dot,
+    .calendar-focus-highlight,
+    .holo-card,
+    .highlight-ink,
+    .study-stamp-active,
+    .study-shake {
         animation: none !important;
         transition: none !important;
     }

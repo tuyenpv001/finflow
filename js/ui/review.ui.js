@@ -212,16 +212,16 @@ export function mountReviewApp(container, ctx = {}) {
   }
 
   container.innerHTML = `
-    <div class="min-h-[100dvh] w-full bg-[#F1F5F9] text-slate-900 flex flex-col">
-      <!-- Sticky Top Header (z-30) -->
-      <header class="sticky top-0 z-30 pt-[env(safe-area-inset-top)] bg-white/95 backdrop-blur-md border-b border-slate-200">
-        <div class="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2.5 min-w-0">
+    <div class="app-container flex flex-col h-[100dvh] w-full max-w-md mx-auto overflow-hidden relative bg-[#F1F5F9] text-slate-900 md:border-x md:border-slate-200/80 md:shadow-sm">
+      <!-- Top Header (z-30) -->
+      <header class="shrink-0 z-30 w-full pt-[env(safe-area-inset-top)] bg-white/95 backdrop-blur-md border-b border-slate-200">
+        <div class="w-full px-4 h-14 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5 min-w-0 flex-1">
             ${renderOsSwitcherButton('light')}
             <div class="w-9 h-9 rounded-[6px] bg-slate-900 text-rose-400 flex items-center justify-center shrink-0">
               <i data-lucide="bookmark-check" class="w-4 h-4"></i>
             </div>
-            <div class="min-w-0">
+            <div class="min-w-0 flex-1">
               <h1 class="text-[16px] font-extrabold tracking-tight text-slate-900 truncate leading-tight">Sổ Đánh Giá</h1>
               <span id="review-header-xp" class="text-[13px] font-bold text-emerald-600 font-mono-num truncate block leading-tight">0 XP</span>
             </div>
@@ -250,7 +250,7 @@ export function mountReviewApp(container, ctx = {}) {
       </header>
 
       <!-- Scrollable Workspace -->
-      <main class="flex-1 w-full max-w-2xl mx-auto px-4 pt-4 pb-[max(2.5rem,env(safe-area-inset-bottom))] space-y-5">
+      <main class="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden px-4 pt-4 pb-[max(2.5rem,env(safe-area-inset-bottom))] space-y-5">
         <!-- 1. Command Hero -->
         <section class="relative overflow-hidden bg-slate-900 text-white rounded-[6px] p-4 shadow-lg border border-slate-800 space-y-3.5">
           <div class="absolute -top-12 -right-12 w-36 h-36 bg-emerald-500/15 blur-2xl rounded-full pointer-events-none"></div>

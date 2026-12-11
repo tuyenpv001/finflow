@@ -456,7 +456,6 @@ function cleanupPlanModal() {
   if (existing) {
     existing.remove();
   }
-  document.body.classList.remove('overflow-hidden');
 }
 
 /**
@@ -2743,7 +2742,7 @@ export function renderPlanAndSettingsView(container, state = {}, callbacks = {})
           <p class="text-[13px] text-slate-500 mt-0.5">Kiểm soát hạn mức, mục đích riêng, tích lũy và bảo mật dữ liệu</p>
         </div>
 
-        <div class="flex md:grid md:grid-cols-5 gap-1.5 overflow-x-auto snap-x no-scrollbar bg-slate-200/70 p-1 rounded-[6px]">
+        <div class="flex gap-1.5 overflow-x-auto snap-x no-scrollbar bg-slate-200/70 p-1 rounded-[6px]">
           ${subTabs
             .map((tab) => {
               const isSelected = activeSubTab === tab.id;
