@@ -48,7 +48,10 @@ import {
   renderOsSwitcherButton,
   switchApp,
   resetOsShellForAuth,
+  refreshOsUnreadCount,
 } from './core/os-shell.js';
+import { loadCalendarBundle, syncCalendarNotifications } from './services/calendar.service.js';
+import { loadStudyBundle, syncStudyNotifications } from './services/study.service.js';
 import { mountCalendarApp } from './ui/calendar.ui.js';
 import { mountStudyApp } from './ui/study.ui.js';
 import { mountReviewApp } from './ui/review.ui.js';
@@ -274,6 +277,7 @@ function resolveAppRoot() {
   if (!mount) {
     mount = document.createElement('div');
     mount.id = APP_ROOT_ID;
+    mount.className = 'h-[100dvh] w-full overflow-hidden m-0 p-0';
     document.body.appendChild(mount);
   }
 
@@ -291,13 +295,14 @@ function resolveFinFlowContainer() {
   if (!container || !appRoot.contains(container)) {
     container = document.createElement('div');
     container.id = FINFLOW_CONTAINER_ID;
-    container.className = 'min-h-[100dvh] w-full bg-slate-50 text-slate-900';
+    container.className =
+      'app-container flex flex-col h-[100dvh] w-full max-w-md mx-auto overflow-hidden relative bg-slate-50 text-slate-900 md:border-x md:border-slate-200/80 md:shadow-sm';
     appRoot.prepend(container);
   }
   if (!document.getElementById('os-external-app-root')) {
     const extRoot = document.createElement('div');
     extRoot.id = 'os-external-app-root';
-    extRoot.className = 'hidden min-h-[100dvh] w-full';
+    extRoot.className = 'hidden h-[100dvh] w-full overflow-hidden m-0 p-0';
     appRoot.appendChild(extRoot);
   }
   return container;
@@ -443,7 +448,6 @@ function closeTransientModals() {
   document.getElementById('finflow-tx-modal')?.remove();
   document.getElementById('finflow-plan-modal')?.remove();
   document.getElementById(CONFIRM_MODAL_ID)?.remove();
-  document.body.classList.remove('overflow-hidden');
 }
 
 /**
@@ -2224,179 +2228,82 @@ function renderAuthenticatedShell() {
   ];
   const activeNav = navItems.find((item) => item.id === currentRoute) || navItems[0];
 
-  const desktopNavClass = (active) =>
-    `w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-[6px] text-[15px] transition ${
-      active
-        ? 'bg-emerald-50 text-emerald-700 font-bold'
-        : 'font-medium text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
-    }`;
-
   const mobileNavClass = (active) =>
-    `min-w-[44px] min-h-[44px] rounded-[6px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 text-[13px] leading-tight active:scale-95 transition ${
+    `w-full min-w-0 min-h-[44px] rounded-[6px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 text-[12px] leading-tight whitespace-nowrap shrink-0 active:scale-95 transition ${
       active ? 'text-emerald-600 font-bold' : 'text-slate-500 hover:text-slate-800 font-medium'
     }`;
 
-  mount.innerHTML = `
-    <div class="min-h-[100dvh] bg-slate-50 text-slate-900 flex flex-col">
-      <!-- Desktop Fixed Sidebar -->
-      <aside
-        class="hidden md:flex md:flex-col md:w-64 lg:w-72 md:fixed md:inset-y-0 bg-white border-r border-slate-200/80 z-30"
-        aria-label="Thanh điều hướng máy tính"
-      >
-        <div class="px-4 pt-6 pb-5 border-b border-slate-100">
-          <div class="flex items-center gap-2.5">
-            ${renderOsSwitcherButton('light')}
-            <div class="w-10 h-10 rounded-[6px] bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-sm shrink-0">
-              <i data-lucide="wallet" class="w-5 h-5"></i>
-            </div>
-            <div class="min-w-0">
-              <div class="flex items-center gap-1.5">
-                <span class="whitespace-nowrap text-lg font-extrabold tracking-tight text-slate-900">FinFlow</span>
-                <span class="inline-flex shrink-0 whitespace-nowrap items-center px-1.5 py-0.5 rounded-[6px] text-[13px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200/70">Cloud</span>
-              </div>
-              <p class="text-[13px] text-slate-500 truncate">${escapeHtml(displayName)}</p>
-            </div>
-          </div>
+  const isCurrentlyHidden = mount.classList.contains('hidden');
+  mount.className = `${isCurrentlyHidden ? 'hidden ' : ''}app-container flex flex-col h-[100dvh] w-full max-w-md mx-auto overflow-hidden relative bg-slate-50 text-slate-900 md:border-x md:border-slate-200/80 md:shadow-sm`;
 
-          <button
-            type="button"
-            data-action="open-add-transaction"
-            class="mt-5 w-full min-h-[44px] h-11 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[6px] bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-[15px] font-semibold shadow-sm transition"
-          >
-            <i data-lucide="plus" class="w-4 h-4"></i>
-            <span>Thêm giao dịch</span>
+  mount.innerHTML = `
+    <!-- Top Header (Tier 1) -->
+    <header class="shrink-0 z-30 w-full pt-[env(safe-area-inset-top)] bg-white/95 backdrop-blur-md border-b border-slate-200/80">
+      <div class="w-full px-4 h-14 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0 flex-1">
+          ${renderOsSwitcherButton('light')}
+          <button type="button" data-nav-route="dashboard" class="min-h-[44px] flex items-center gap-2.5 text-left active:scale-95 transition min-w-0 flex-1">
+            <span class="w-9 h-9 rounded-[6px] bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-sm shrink-0">
+              <i data-lucide="wallet" class="w-4 h-4"></i>
+            </span>
+            <div class="min-w-0 flex-1">
+              <span class="block text-base font-bold text-slate-900 truncate leading-tight">${escapeHtml(activeNav.label)}</span>
+              <span class="block text-[12px] text-slate-500 truncate leading-tight">${escapeHtml(displayName)}</span>
+            </div>
           </button>
         </div>
 
-        <nav class="flex-1 px-3 py-4 space-y-1 overflow-y-auto" aria-label="Menu chính">
-          ${navItems
-            .map(
-              (item) => `
-              <button
-                type="button"
-                data-nav-route="${item.id}"
-                class="${desktopNavClass(currentRoute === item.id)}"
-              >
-                <i data-lucide="${item.icon}" class="w-5 h-5 shrink-0"></i>
-                <span>${item.label}</span>
-              </button>`
-            )
-            .join('')}
-        </nav>
-
-        <div class="p-4 border-t border-slate-100 space-y-2.5 bg-slate-50/70">
+        <div class="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             data-action="toggle-privacy"
-            class="w-full min-h-[44px] h-11 inline-flex items-center justify-center gap-2 px-3 py-2 rounded-[6px] bg-white border border-slate-200 hover:bg-slate-100 text-[13px] font-semibold text-slate-700 transition"
+            aria-label="${isHidden ? 'Hiện số dư' : 'Ẩn số dư'}"
+            class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] text-slate-600 hover:bg-slate-100 active:scale-95 inline-flex items-center justify-center whitespace-nowrap shrink-0 transition"
           >
             <i data-lucide="${isHidden ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>
-            <span>${isHidden ? 'Hiện số dư' : 'Ẩn số dư'}</span>
           </button>
           <button
             type="button"
+            id="header-lock-btn"
             data-action="logout"
-            class="w-full min-h-[44px] h-11 inline-flex items-center justify-center gap-2 px-3 py-2 rounded-[6px] bg-white border border-slate-200 hover:bg-rose-50 hover:text-rose-600 text-[13px] font-semibold text-slate-700 transition"
+            title="Đăng xuất"
+            aria-label="Đăng xuất"
+            class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] bg-slate-100 text-slate-600 hover:bg-rose-50 hover:text-rose-600 active:scale-95 inline-flex items-center justify-center whitespace-nowrap shrink-0 transition"
           >
             <i data-lucide="log-out" class="w-4 h-4"></i>
-            <span>Đăng xuất</span>
           </button>
         </div>
-      </aside>
-
-      <!-- Main Column -->
-      <div class="md:pl-64 lg:pl-72 min-h-[100dvh] flex flex-col">
-        <!-- Mobile Top Header -->
-        <header class="md:hidden sticky top-0 z-30 pt-[env(safe-area-inset-top)] bg-white/90 backdrop-blur-md border-b border-slate-200/80">
-          <div class="px-4 h-14 flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2 min-w-0">
-              ${renderOsSwitcherButton('light')}
-              <button type="button" data-nav-route="dashboard" class="min-h-[44px] flex items-center gap-2.5 text-left active:scale-95 transition min-w-0">
-                <span class="w-9 h-9 rounded-[6px] bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-sm shrink-0">
-                  <i data-lucide="wallet" class="w-4 h-4"></i>
-                </span>
-                <span class="text-lg font-bold text-slate-900 truncate">${escapeHtml(activeNav.label)}</span>
-              </button>
-            </div>
-
-            <div class="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                data-action="toggle-privacy"
-                aria-label="${isHidden ? 'Hiện số dư' : 'Ẩn số dư'}"
-                class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] text-slate-600 hover:bg-slate-100 active:scale-95 flex items-center justify-center transition"
-              >
-                <i data-lucide="${isHidden ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>
-              </button>
-              <button
-                type="button"
-                id="header-lock-btn"
-                data-action="logout"
-                title="Đăng xuất"
-                aria-label="Đăng xuất"
-                class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] bg-slate-100 text-slate-600 hover:bg-rose-50 hover:text-rose-600 active:scale-95 flex items-center justify-center transition"
-              >
-                <i data-lucide="log-out" class="w-4 h-4"></i>
-              </button>
-            </div>
-          </div>
-        </header>
-
-        <!-- Desktop Top Bar -->
-        <header class="hidden md:flex sticky top-0 z-20 bg-white/85 backdrop-blur-md border-b border-slate-200/80">
-          <div class="w-full max-w-5xl mx-auto px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-            <h1 class="text-xl font-bold tracking-tight text-slate-900 truncate">${escapeHtml(activeNav.title)}</h1>
-            <div class="flex items-center gap-2.5 shrink-0">
-              <button
-                type="button"
-                data-action="toggle-privacy"
-                class="min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] border border-slate-200 bg-white hover:bg-slate-50 text-[13px] font-semibold text-slate-700 transition"
-              >
-                <i data-lucide="${isHidden ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>
-                <span>${isHidden ? 'Hiện số dư' : 'Ẩn số dư'}</span>
-              </button>
-              <button
-                type="button"
-                data-action="logout"
-                class="min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 text-[13px] font-semibold text-slate-700 transition"
-              >
-                <i data-lucide="log-out" class="w-4 h-4"></i>
-                <span>Đăng xuất</span>
-              </button>
-            </div>
-          </div>
-        </header>
-
-        <!-- Main View Root -->
-        <main id="finflow-view-root" class="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-36 md:pb-8"></main>
       </div>
+    </header>
 
-      <!-- Mobile Bottom Navigation with Floating Center "+" Button -->
-      <nav aria-label="Điều hướng chính" class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 pb-[env(safe-area-inset-bottom)]">
-        <div class="pointer-events-none absolute -top-14 inset-x-0 flex justify-center">
-          <button
-            type="button"
-            id="fab-add-transaction"
-            data-action="open-add-transaction"
-            aria-label="Ghi chép giao dịch mới"
-            class="pointer-events-auto w-12 h-12 min-w-[44px] min-h-[44px] rounded-[6px] bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg ring-4 ring-white flex items-center justify-center active:scale-95 transition"
-          >
-            <i data-lucide="plus" class="w-6 h-6"></i>
-          </button>
-        </div>
-        <div class="max-w-lg mx-auto px-1 py-1 grid grid-cols-5 items-center">
-          ${navItems
-            .map(
-              (item) => `
-              <button type="button" data-nav-route="${item.id}" class="${mobileNavClass(currentRoute === item.id)}">
-                <i data-lucide="${item.icon}" class="w-5 h-5"></i>
-                <span class="text-[13px] leading-tight whitespace-nowrap truncate max-w-full">${item.label}</span>
-              </button>`
-            )
-            .join('')}
-        </div>
-      </nav>
-    </div>
+    <!-- Main View Root (Tier 2) -->
+    <main id="finflow-view-root" class="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden px-4 pt-4 pb-20"></main>
+
+    <!-- Bottom Navigation with Floating Center "+" Button (Tier 3) -->
+    <nav id="mobile-bottom-nav" aria-label="Điều hướng chính" class="shrink-0 z-30 w-full relative bg-white/95 backdrop-blur-md border-t border-slate-200/90 pb-[env(safe-area-inset-bottom)]">
+      <div class="pointer-events-none absolute -top-14 inset-x-0 flex justify-center">
+        <button
+          type="button"
+          id="fab-add-transaction"
+          data-action="open-add-transaction"
+          aria-label="Ghi chép giao dịch mới"
+          class="pointer-events-auto w-12 h-12 min-w-[44px] min-h-[44px] rounded-[6px] bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg ring-4 ring-white inline-flex items-center justify-center whitespace-nowrap shrink-0 active:scale-95 transition"
+        >
+          <i data-lucide="plus" class="w-6 h-6"></i>
+        </button>
+      </div>
+      <div class="w-full px-1 py-1 grid grid-cols-5 items-center">
+        ${navItems
+          .map(
+            (item) => `
+            <button type="button" data-nav-route="${item.id}" class="${mobileNavClass(currentRoute === item.id)}">
+              <i data-lucide="${item.icon}" class="w-5 h-5 shrink-0"></i>
+              <span class="text-[12px] leading-tight whitespace-nowrap truncate max-w-full">${item.label}</span>
+            </button>`
+          )
+          .join('')}
+      </div>
+    </nav>
   `;
 
   mount.querySelectorAll('[data-nav-route]').forEach((btn) => {
@@ -2544,6 +2451,62 @@ async function handleDeletePersonalReview(reviewId) {
 }
 
 /**
+ * Merge a transaction synced from Lịch & Bảo Trì into FinFlow's in-memory `appState`.
+ * @param {object} createdTx
+ */
+function handleCalendarTransactionSynced(createdTx) {
+  if (!createdTx || !appState) return;
+  const existing = Array.isArray(appState.transactions) ? appState.transactions : [];
+  const filtered = existing.filter((t) => t.id !== createdTx.id);
+  appState.transactions = sortTransactionsDesc([createdTx, ...filtered]);
+}
+
+/**
+ * Run a non-blocking background Calendar notification check when Life OS unlocks.
+ * @param {string} userId
+ */
+async function runBackgroundCalendarNotifySync(userId) {
+  if (!userId) return;
+  try {
+    const bundle = await loadCalendarBundle(userId);
+    if (bundle.schemaMissing) return;
+    const res = await syncCalendarNotifications({
+      events: bundle.events,
+      maintenanceItems: bundle.maintenanceItems,
+      dailyPulses: bundle.dailyPulses,
+      nowDate: new Date(),
+    });
+    if (res?.created?.length > 0) {
+      await refreshOsUnreadCount();
+    }
+  } catch {
+    // Background notification sync must never interrupt FinFlow/OS Shell boot.
+  }
+}
+
+/**
+ * Run a non-blocking background Study V9 notification check when Life OS unlocks.
+ * @param {string} userId
+ */
+async function runBackgroundStudyNotifySync(userId) {
+  if (!userId) return;
+  try {
+    const bundle = await loadStudyBundle(userId);
+    if (bundle.schemaMissing) return;
+    const res = await syncStudyNotifications({
+      flashcards: bundle.flashcards,
+      dailyLogs: bundle.dailyLogs,
+      nowDate: new Date(),
+    });
+    if (res?.created?.length > 0) {
+      await refreshOsUnreadCount();
+    }
+  } catch {
+    // Background notification sync must never interrupt FinFlow/OS Shell boot.
+  }
+}
+
+/**
  * Adopt an already-authenticated Supabase user & hydrated state, unlock shell, and render SPA.
  */
 function adoptAuthenticatedSession(user, session, loadedState, profile = null) {
@@ -2565,8 +2528,21 @@ function adoptAuthenticatedSession(user, session, loadedState, profile = null) {
 
   initOsShell({
     externalApps: {
-      calendar: mountCalendarApp,
-      study: mountStudyApp,
+      calendar: (container, shellCtx) =>
+        mountCalendarApp(container, {
+          ...shellCtx,
+          getState: () => appState,
+          onFinFlowTransactionSynced: handleCalendarTransactionSynced,
+          showToast,
+          confirmAction,
+        }),
+      study: (container, shellCtx) =>
+        mountStudyApp(container, {
+          ...shellCtx,
+          getState: () => appState,
+          showToast,
+          confirmAction,
+        }),
       reviews: (container, shellCtx) =>
         mountReviewApp(container, {
           ...shellCtx,
@@ -2588,6 +2564,9 @@ function adoptAuthenticatedSession(user, session, loadedState, profile = null) {
       navigateTo('me');
     },
   });
+
+  runBackgroundCalendarNotifySync(user.id);
+  runBackgroundStudyNotifySync(user.id);
 }
 
 /**

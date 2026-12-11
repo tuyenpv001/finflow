@@ -4,6 +4,14 @@
  */
 
 import { refreshIcons } from '../ui/components.ui.js';
+import { registerServiceWorker } from '../services/notify.service.js';
+import { parseOsActionFromUrl } from '../rules/notify.rules.js';
+import {
+  initOsNotifyUi,
+  openNotifyDrawer,
+  refreshUnreadCount,
+  resetNotifyUi,
+} from '../ui/os-notify-ui.js';
 
 const OS_STORAGE_KEY = 'life_os_active_app';
 const DEFAULT_APP_KEY = 'finflow';
@@ -88,7 +96,32 @@ let registeredOnFinFlowShow = null;
 let registeredOnOpenSettings = null;
 let currentExternalCleanup = null;
 let globalListenersBound = false;
+let swMessageListenerBound = false;
 let overlayRendered = false;
+let osUnreadCount = 0;
+
+function formatBadgeCount(count) {
+  return count > 99 ? '99+' : String(count);
+}
+
+function syncOsUnreadBadges(count) {
+  osUnreadCount = Math.max(0, Number(count) || 0);
+  if (typeof document === 'undefined') return;
+
+  const badgeText = osUnreadCount > 0 ? formatBadgeCount(osUnreadCount) : '';
+
+  document.querySelectorAll('[data-os-switcher-badge]').forEach((el) => {
+    el.textContent = badgeText;
+    el.classList.toggle('hidden', osUnreadCount <= 0);
+  });
+
+  document.querySelectorAll('[data-os-switcher-notify-badge]').forEach((el) => {
+    el.textContent = badgeText;
+    el.classList.toggle('hidden', osUnreadCount <= 0);
+  });
+}
+
+export { refreshUnreadCount as refreshOsUnreadCount };
 
 /**
  * Return currently active OS application key.
@@ -99,7 +132,8 @@ export function getActiveApp() {
 }
 
 /**
- * Render reusable 36x36px OS Switcher button adapting to light or dark app headers.
+ * Render reusable 44x44px OS Switcher button adapting to light or dark app headers,
+ * with unread notification badge when `osUnreadCount > 0`.
  * @param {'light' | 'dark'} [theme='light']
  * @returns {string}
  */
@@ -108,25 +142,33 @@ export function renderOsSwitcherButton(theme = 'light') {
     theme === 'dark'
       ? 'bg-zinc-900 border-zinc-700 text-white hover:border-[#CCFF00]'
       : 'bg-slate-100 border-slate-200 text-slate-800 hover:bg-slate-200';
+  const ringCls = theme === 'dark' ? 'ring-[#050505]' : 'ring-white';
+  const badgeText = osUnreadCount > 0 ? formatBadgeCount(osUnreadCount) : '';
 
   return `
     <button
       type="button"
       data-os-switcher-open
-      class="w-9 h-9 rounded-[6px] border ${themeCls} inline-flex items-center justify-center whitespace-nowrap shrink-0 active:scale-95 transition-all"
+      class="relative w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] border ${themeCls} inline-flex items-center justify-center whitespace-nowrap shrink-0 active:scale-95 transition-all"
       title="Chuyển ứng dụng Life OS"
       aria-label="Mở trình chuyển ứng dụng Life OS"
     >
       <i data-lucide="layout-grid" class="w-4 h-4"></i>
+      <span
+        data-os-switcher-badge
+        class="${osUnreadCount > 0 ? '' : 'hidden '}absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-[6px] bg-rose-500 text-white text-[13px] font-extrabold leading-none inline-flex items-center justify-center whitespace-nowrap shrink-0 ring-2 ${ringCls} pointer-events-none"
+      >${badgeText}</span>
     </button>
   `;
 }
 
 function buildSwitcherOverlayMarkup() {
+  const badgeText = osUnreadCount > 0 ? formatBadgeCount(osUnreadCount) : '';
+
   return `
     <div
       data-os-switcher-panel
-      class="animate-sheet w-full max-w-md bg-slate-900 text-white border border-slate-800 rounded-t-[6px] md:rounded-[6px] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:pb-4 space-y-4 shadow-2xl"
+      class="animate-sheet w-full max-w-md max-h-[90dvh] overflow-y-auto bg-slate-900 text-white border border-slate-800 rounded-t-[6px] md:rounded-[6px] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:pb-4 space-y-4 shadow-2xl overflow-x-hidden"
     >
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2.5 min-w-0">
@@ -141,7 +183,7 @@ function buildSwitcherOverlayMarkup() {
         <button
           type="button"
           data-os-switcher-close
-          class="w-9 h-9 rounded-[6px] bg-slate-800 hover:bg-slate-700 text-slate-300 inline-flex items-center justify-center whitespace-nowrap shrink-0 active:scale-95 transition"
+          class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] bg-slate-800 hover:bg-slate-700 text-slate-300 inline-flex items-center justify-center whitespace-nowrap shrink-0 active:scale-95 transition"
           aria-label="Đóng trình chuyển ứng dụng"
         >
           <i data-lucide="x" class="w-4 h-4"></i>
@@ -222,12 +264,32 @@ function buildSwitcherOverlayMarkup() {
         </button>
       </div>
 
+      <button
+        type="button"
+        data-os-open-notifications
+        class="w-full min-h-[44px] px-3.5 py-2.5 rounded-[6px] bg-slate-800/90 hover:bg-slate-800 border border-slate-700 hover:border-rose-400/70 flex items-center justify-between gap-2 transition active:scale-[0.99]"
+      >
+        <div class="flex items-center gap-2.5 min-w-0 flex-1">
+          <div class="w-9 h-9 rounded-[6px] bg-rose-500/20 text-rose-300 flex items-center justify-center shrink-0">
+            <i data-lucide="bell" class="w-4 h-4"></i>
+          </div>
+          <div class="text-left min-w-0 flex-1">
+            <div class="text-[14px] font-bold text-white truncate">Thông báo</div>
+            <div class="text-[13px] text-slate-400 truncate">In-App, Web Push &amp; Giờ yên lặng</div>
+          </div>
+        </div>
+        <span
+          data-os-switcher-notify-badge
+          class="${osUnreadCount > 0 ? '' : 'hidden '}px-2 py-0.5 rounded-[6px] bg-rose-500 text-white text-[13px] font-extrabold whitespace-nowrap shrink-0"
+        >${badgeText}</span>
+      </button>
+
       <div class="pt-2.5 border-t border-slate-800 flex items-center justify-between gap-2 text-[13px] text-slate-400">
         <span class="truncate">Life OS • 4 ứng dụng độc lập</span>
         <button
           type="button"
           data-os-open-settings
-          class="text-[13px] text-white font-bold hover:text-emerald-400 inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition"
+          class="min-h-[44px] px-2 text-[13px] text-white font-bold hover:text-emerald-400 inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition"
         >
           <i data-lucide="settings" class="w-3.5 h-3.5"></i>
           <span>Cài đặt</span>
@@ -287,6 +349,13 @@ function bindOverlayEvents(overlay) {
       return;
     }
 
+    const notifyBtn = event.target.closest('[data-os-open-notifications]');
+    if (notifyBtn) {
+      closeOsSwitcher();
+      openNotifyDrawer('list');
+      return;
+    }
+
     const settingsBtn = event.target.closest('[data-os-open-settings]');
     if (settingsBtn) {
       closeOsSwitcher();
@@ -334,8 +403,16 @@ function syncActiveCardRing() {
 function applyBodyTheme(appKey) {
   if (typeof document === 'undefined' || !document.body) return;
   const meta = OS_APP_META[appKey] || OS_APP_META[DEFAULT_APP_KEY];
-  document.body.classList.remove(...BODY_THEME_CLASSES);
-  document.body.classList.add(meta.bodyBg, meta.bodyText, 'overflow-x-hidden');
+  document.body.classList.remove(...BODY_THEME_CLASSES, 'overflow-x-hidden');
+  document.body.classList.add(
+    meta.bodyBg,
+    meta.bodyText,
+    'h-[100dvh]',
+    'w-full',
+    'overflow-hidden',
+    'm-0',
+    'p-0'
+  );
 
   const themeMetaEl = document.querySelector('meta[name="theme-color"]');
   if (themeMetaEl && meta.themeColor) {
@@ -368,6 +445,7 @@ export function openOsSwitcher() {
   const overlay = ensureSwitcherOverlay();
   if (!overlay) return;
   syncActiveCardRing();
+  syncOsUnreadBadges(osUnreadCount);
   overlay.classList.remove('hidden');
   refreshIcons(overlay);
 }
@@ -381,14 +459,38 @@ export function closeOsSwitcher() {
   overlay.classList.add('hidden');
 }
 
+function resolveSwitchOptions(optionsOrPayload) {
+  if (!optionsOrPayload || typeof optionsOrPayload !== 'object') {
+    return { animate: true, actionPayload: null };
+  }
+
+  const animate = optionsOrPayload.animate !== false;
+  if ('actionPayload' in optionsOrPayload) {
+    return {
+      animate,
+      actionPayload: optionsOrPayload.actionPayload || null,
+    };
+  }
+
+  const keys = Object.keys(optionsOrPayload).filter((k) => k !== 'animate');
+  return {
+    animate,
+    actionPayload: keys.length > 0 ? optionsOrPayload : null,
+  };
+}
+
 /**
  * Switch active application with instant unmount/hide & mount/show lifecycle.
- * @param {'finflow' | 'calendar' | 'study' | 'reviews'} appKey
- * @param {{ animate?: boolean }} [options={}]
+ * @param {'finflow' | 'calendar' | 'study' | 'reviews' | 'os'} appKey
+ * @param {{ animate?: boolean, actionPayload?: Record<string, unknown> } | Record<string, unknown>} [optionsOrPayload={}]
  */
-export function switchApp(appKey, options = {}) {
-  const nextApp = VALID_APP_SET.has(appKey) ? appKey : DEFAULT_APP_KEY;
-  const animate = options.animate !== false;
+export function switchApp(appKey, optionsOrPayload = {}) {
+  const { animate, actionPayload } = resolveSwitchOptions(optionsOrPayload);
+  const nextApp = VALID_APP_SET.has(appKey)
+    ? appKey
+    : appKey === 'os'
+      ? activeApp
+      : DEFAULT_APP_KEY;
 
   activeApp = nextApp;
   persistActiveApp(nextApp);
@@ -414,7 +516,7 @@ export function switchApp(appKey, options = {}) {
       }
     }
     if (typeof registeredOnFinFlowShow === 'function') {
-      registeredOnFinFlowShow();
+      registeredOnFinFlowShow(actionPayload);
     }
     if (finflowEl) {
       refreshIcons(finflowEl);
@@ -435,6 +537,9 @@ export function switchApp(appKey, options = {}) {
         const cleanup = mounter(externalRoot, {
           switchApp,
           openOsSwitcher,
+          actionPayload,
+          deepLinkParams: actionPayload,
+          refreshUnreadCount,
         });
         if (typeof cleanup === 'function') {
           currentExternalCleanup = cleanup;
@@ -444,16 +549,76 @@ export function switchApp(appKey, options = {}) {
     }
   }
 
+  syncOsUnreadBadges(osUnreadCount);
+
+  if (actionPayload && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(
+      new CustomEvent('os:action-payload', {
+        detail: { appId: nextApp, actionPayload },
+      })
+    );
+  }
+
+  const activeRoot = nextApp === 'finflow' ? finflowEl : externalRoot;
+  const mainScroller = activeRoot?.querySelector('main');
+  if (mainScroller) {
+    mainScroller.scrollTop = 0;
+  }
+
   if (animate && typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
+}
+
+function bindServiceWorkerNavigationListener() {
+  if (
+    swMessageListenerBound ||
+    typeof navigator === 'undefined' ||
+    !('serviceWorker' in navigator)
+  ) {
+    return;
+  }
+  swMessageListenerBound = true;
+
+  navigator.serviceWorker.addEventListener('message', (event) => {
+    if (event?.data?.type !== 'OS_NOTIFICATION_CLICK') return;
+    const payload =
+      event.data.action_payload && typeof event.data.action_payload === 'object'
+        ? event.data.action_payload
+        : {};
+    const targetApp =
+      typeof payload.app_id === 'string'
+        ? payload.app_id
+        : typeof payload.app === 'string'
+          ? payload.app
+          : activeApp;
+    switchApp(targetApp, { actionPayload: payload });
+  });
+}
+
+function consumeInitialUrlAction() {
+  if (typeof window === 'undefined') return null;
+  const parsed = parseOsActionFromUrl(window.location.search, window.location.hash);
+  if (!parsed) return null;
+
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('os_action')) {
+      url.searchParams.delete('os_action');
+      window.history?.replaceState?.({}, '', url.pathname + url.search + url.hash);
+    }
+  } catch {
+    // Ignore history cleanup failures.
+  }
+
+  return parsed;
 }
 
 /**
  * Initialize OS Shell after authentication succeeds and restore persisted activeApp.
  * @param {{
  *   externalApps?: Record<string, (container: HTMLElement, ctx?: object) => (void | (() => void))>,
- *   onFinFlowShow?: () => void,
+ *   onFinFlowShow?: (actionPayload?: Record<string, unknown> | null) => void,
  *   onOpenSettings?: () => void
  * }} [options={}]
  */
@@ -464,10 +629,28 @@ export function initOsShell(options = {}) {
   registeredOnOpenSettings =
     typeof options.onOpenSettings === 'function' ? options.onOpenSettings : null;
 
+  initOsNotifyUi({
+    onNavigate: (appId, actionPayload) => {
+      switchApp(appId || activeApp, { actionPayload });
+    },
+    onUnreadCountChange: syncOsUnreadBadges,
+  });
+
   bindGlobalSwitcherListeners();
+  bindServiceWorkerNavigationListener();
   ensureSwitcherOverlay();
-  activeApp = readPersistedApp();
-  switchApp(activeApp, { animate: false });
+
+  const initialAction = consumeInitialUrlAction();
+  if (initialAction) {
+    const targetApp = initialAction.appId || readPersistedApp();
+    switchApp(targetApp, { animate: false, actionPayload: initialAction.actionPayload });
+  } else {
+    activeApp = readPersistedApp();
+    switchApp(activeApp, { animate: false });
+  }
+
+  registerServiceWorker().catch(() => {});
+  refreshUnreadCount().catch(() => {});
 }
 
 /**
@@ -475,6 +658,8 @@ export function initOsShell(options = {}) {
  */
 export function resetOsShellForAuth() {
   closeOsSwitcher();
+  resetNotifyUi();
+  syncOsUnreadBadges(0);
   cleanupExternalApp();
 
   const externalRoot = document.getElementById('os-external-app-root');
