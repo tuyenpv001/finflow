@@ -1,18 +1,15 @@
 /**
- * Sách & Flashcard V9 — Pure SRS, Learning Reels, Knowledge Vault & Streak Rules.
+ * Học tập — Quy tắc kho thẻ, nhập file, chuỗi ngày và dự báo thẻ đến hạn.
+ * Thuật toán trí nhớ và vòng học nằm ở `study.engine.js`.
  * Pure ES6+ module: KHÔNG truy cập DOM, window hay localStorage.
  * ZERO AUDIO: Không chứa bất kỳ logic phát âm hay nhận diện giọng nói nào.
  */
 
-const MS_PER_MINUTE = 60000;
-const MS_PER_DAY = 86400000;
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
 export const STUDY_XP_REWARDS = Object.freeze({
-  FLASHCARD_MASTER: 20,
   BOOK_HIGHLIGHT: 25,
   BOOK_REVIEW: 10,
-  REFLEX_PASS: 30,
 });
 
 export const SRS_LIMITS = Object.freeze({
@@ -162,18 +159,8 @@ function toValidDate(dateInput = new Date()) {
   return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
 }
 
-function roundTwoDecimals(value) {
-  return Math.round(value * 100) / 100;
-}
-
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
-}
-
-function toTimestampMs(value) {
-  if (!value) return 0;
-  const ms = new Date(value).getTime();
-  return Number.isFinite(ms) ? ms : 0;
 }
 
 function cleanImportString(value, maxLen = 500) {
@@ -660,131 +647,6 @@ export function isCardDueForSrs(card, nowDate = new Date()) {
 }
 
 /**
- * Lấy danh sách thẻ đến hạn SRS, ưu tiên thẻ quá hạn lâu nhất và Box thấp nhất.
- * @param {Array<Record<string, unknown>>} [flashcards=[]]
- * @param {Date|string|number} [nowDate=new Date()]
- * @returns {Array<Record<string, unknown>>}
- */
-export function getDueFlashcards(flashcards = [], nowDate = new Date()) {
-  const list = Array.isArray(flashcards) ? flashcards : [];
-  return list
-    .filter((card) => isCardDueForSrs(card, nowDate))
-    .sort((a, b) => {
-      const dueDiff = toTimestampMs(a.nextReviewAt) - toTimestampMs(b.nextReviewAt);
-      if (dueDiff !== 0) return dueDiff;
-      const boxDiff = (Number(a.box) || 1) - (Number(b.box) || 1);
-      if (boxDiff !== 0) return boxDiff;
-      return toTimestampMs(a.createdAt) - toTimestampMs(b.createdAt);
-    });
-}
-
-/**
- * Thuật toán SRS (kết hợp SM-2 & Box 1-5) tính trạng thái ôn tập tiếp theo.
- * @param {Record<string, unknown>} card
- * @param {'again'|'master'} rating
- * @param {Date|string|number} [nowDate=new Date()]
- * @returns {{
- *   box: number,
- *   intervalDays: number,
- *   easeFactor: number,
- *   reviewCount: number,
- *   lapseCount: number,
- *   nextReviewAt: string,
- *   lastReviewedAt: string
- * }}
- */
-export function computeNextSrsState(card = {}, rating = 'master', nowDate = new Date()) {
-  const now = toValidDate(nowDate);
-  const nowMs = now.getTime();
-  const prevBox = clamp(Math.trunc(Number(card.box) || SRS_LIMITS.MIN_BOX), SRS_LIMITS.MIN_BOX, SRS_LIMITS.MAX_BOX);
-  const prevInterval = Math.max(0, Math.trunc(Number(card.intervalDays) || 0));
-  const rawEase = Number(card.easeFactor);
-  const prevEase = clamp(
-    Number.isFinite(rawEase) ? rawEase : SRS_LIMITS.DEFAULT_EASE,
-    SRS_LIMITS.MIN_EASE,
-    SRS_LIMITS.MAX_EASE
-  );
-  const prevReviews = Math.max(0, Math.trunc(Number(card.reviewCount) || 0));
-  const prevLapses = Math.max(0, Math.trunc(Number(card.lapseCount) || 0));
-
-  if (rating === 'again') {
-    const nextEase = clamp(roundTwoDecimals(prevEase - 0.2), SRS_LIMITS.MIN_EASE, SRS_LIMITS.MAX_EASE);
-    return {
-      box: SRS_LIMITS.MIN_BOX,
-      intervalDays: 0,
-      easeFactor: nextEase,
-      reviewCount: prevReviews + 1,
-      lapseCount: prevLapses + 1,
-      nextReviewAt: new Date(nowMs + SRS_LIMITS.AGAIN_DELAY_MINUTES * MS_PER_MINUTE).toISOString(),
-      lastReviewedAt: now.toISOString(),
-    };
-  }
-
-  const nextBox = clamp(prevBox + 1, SRS_LIMITS.MIN_BOX, SRS_LIMITS.MAX_BOX);
-  const nextEase = clamp(roundTwoDecimals(prevEase + 0.1), SRS_LIMITS.MIN_EASE, SRS_LIMITS.MAX_EASE);
-  let intervalDays = 1;
-  if (prevInterval <= 0) {
-    intervalDays = 1;
-  } else if (prevInterval === 1) {
-    intervalDays = 3;
-  } else {
-    intervalDays = Math.max(4, Math.round(prevInterval * nextEase));
-  }
-
-  return {
-    box: nextBox,
-    intervalDays,
-    easeFactor: nextEase,
-    reviewCount: prevReviews + 1,
-    lapseCount: prevLapses,
-    nextReviewAt: new Date(nowMs + intervalDays * MS_PER_DAY).toISOString(),
-    lastReviewedAt: now.toISOString(),
-  };
-}
-
-/**
- * Tạo thử thách Phản xạ 5 giây từ kho thẻ Flashcard (không đụng DOM/Audio).
- * @param {Array<Record<string, unknown>>} [flashcards=[]]
- * @param {Record<string, unknown>|null} [targetCard=null]
- * @param {number} [seedIndex=0]
- * @returns {{ target: Record<string, unknown>, options: Array<{ text: string, correct: boolean }> } | null}
- */
-export function buildReflexChallenge(flashcards = [], targetCard = null, seedIndex = 0) {
-  const active = (Array.isArray(flashcards) ? flashcards : []).filter(
-    (c) => c && !c.isArchived && c.front && c.back
-  );
-  if (active.length < 2) return null;
-
-  const seed = Math.max(0, Math.trunc(Number(seedIndex) || 0));
-  const target =
-    targetCard && targetCard.front && targetCard.back
-      ? targetCard
-      : active[seed % active.length];
-
-  const decoys = active.filter(
-    (c) => c.id !== target.id && normalizeSearchText(c.back) !== normalizeSearchText(target.back)
-  );
-  if (decoys.length === 0) return null;
-
-  const pickedDecoys = [];
-  const maxDecoys = Math.min(2, decoys.length);
-  for (let i = 0; i < maxDecoys; i += 1) {
-    pickedDecoys.push(decoys[(seed + i) % decoys.length]);
-  }
-
-  const rawOptions = [
-    { text: String(target.back), correct: true },
-    ...pickedDecoys.map((d) => ({ text: String(d.back), correct: false })),
-  ];
-
-  // Xoay vòng ổn định theo seedIndex thay vì Math.random() để đảm bảo hàm thuần deterministic
-  const shift = seed % rawOptions.length;
-  const options = rawOptions.map((_, idx) => rawOptions[(idx + shift) % rawOptions.length]);
-
-  return { target, options };
-}
-
-/**
  * Trích xuất tên sách chuẩn hóa từ một mục học tập (Flashcard hoặc Book Highlight).
  * Fallback về 'Khác' nếu chưa gắn sách / chủ đề.
  * @param {Record<string, unknown>|null|undefined} item
@@ -849,217 +711,6 @@ export function filterStudyItems(items = [], selectedBook = STUDY_BOOK_ALL) {
   const targetKey = selected.toLowerCase();
   return active.filter((item) => getStudyItemBookName(item).toLowerCase() === targetKey);
 }
-
-/**
- * Trộn hàng đợi Learning Reels (Zero Audio): xen kẽ Flashcard 3D, Trang sách giấy, Phản xạ 5 giây.
- * Ưu tiên focusId, các thẻ đến hạn SRS, và hỗ trợ lọc theo Tên Sách hoặc phiên ôn nhanh Calendar.
- *
- * @param {Array<Record<string, unknown>>} [flashcards=[]]
- * @param {Array<Record<string, unknown>>} [bookHighlights=[]]
- * @param {{
- *   nowDate?: Date|string|number,
- *   mode?: string,
- *   source?: string,
- *   suggestedCards?: number,
- *   focusId?: string|number|null,
- *   selectedBook?: string,
- *   maxSlides?: number
- * }} [options={}]
- * @returns {Array<Record<string, unknown>>}
- */
-export function buildLearningReelsQueue(flashcards = [], bookHighlights = [], options = {}) {
-  const now = toValidDate(options.nowDate);
-  const maxSlides = clamp(Math.trunc(Number(options.maxSlides) || 12), 1, 30);
-  const focusId =
-    options.focusId !== null && options.focusId !== undefined && String(options.focusId).trim()
-      ? String(options.focusId).trim()
-      : null;
-  const selectedBook = options.selectedBook ?? STUDY_BOOK_ALL;
-  const isGapFiller = options.source === 'calendar_gap_filler' || options.mode === 'flashcard';
-  const targetCardsCount = clamp(Math.trunc(Number(options.suggestedCards) || 5), 1, 15);
-
-  const activeCards = filterStudyItems(flashcards, selectedBook);
-  const normalCards = activeCards.filter((c) => !isReflexQuizCard(c));
-  const reflexQuizCards = activeCards.filter((c) => isReflexQuizCard(c) && Boolean(parseReflexQuizCard(c)));
-
-  const orderCardsBySrs = (cardsList) => {
-    const due = getDueFlashcards(cardsList, now);
-    const dueSet = new Set(due.map((c) => c.id));
-    const nonDue = cardsList
-      .filter((c) => !dueSet.has(c.id))
-      .sort((a, b) => {
-        const boxDiff = (Number(a.box) || 1) - (Number(b.box) || 1);
-        if (boxDiff !== 0) return boxDiff;
-        return toTimestampMs(a.nextReviewAt) - toTimestampMs(b.nextReviewAt);
-      });
-    return { ordered: [...due, ...nonDue], dueSet };
-  };
-
-  const { ordered: initialNormalCards, dueSet: dueIdSet } = orderCardsBySrs(normalCards);
-  let orderedNormalCards = initialNormalCards;
-  if (focusId) {
-    const focusedCard = orderedNormalCards.find((c) => String(c.id) === String(focusId));
-    if (focusedCard) {
-      orderedNormalCards = [focusedCard, ...orderedNormalCards.filter((c) => String(c.id) !== String(focusId))];
-    }
-  }
-
-  const { ordered: initialReflexQuizzes } = orderCardsBySrs(reflexQuizCards);
-  let orderedReflexQuizzes = initialReflexQuizzes;
-  if (focusId) {
-    const focusedQuiz = orderedReflexQuizzes.find((c) => String(c.id) === String(focusId));
-    if (focusedQuiz) {
-      orderedReflexQuizzes = [focusedQuiz, ...orderedReflexQuizzes.filter((c) => String(c.id) !== String(focusId))];
-    }
-  }
-
-  const activeBooks = filterStudyItems(bookHighlights, selectedBook).sort((a, b) => {
-    if (Boolean(a.isHighlighted) !== Boolean(b.isHighlighted)) {
-      return a.isHighlighted ? 1 : -1;
-    }
-    const dueDiff = toTimestampMs(a.nextReviewAt) - toTimestampMs(b.nextReviewAt);
-    if (dueDiff !== 0) return dueDiff;
-    return toTimestampMs(b.createdAt) - toTimestampMs(a.createdAt);
-  });
-
-  let orderedBooks = [...activeBooks];
-  if (focusId) {
-    const focusedBook = orderedBooks.find((b) => String(b.id) === String(focusId));
-    if (focusedBook) {
-      orderedBooks = [focusedBook, ...orderedBooks.filter((b) => String(b.id) !== String(focusId))];
-    }
-  }
-
-  const slides = [];
-  let cardIdx = 0;
-  let bookIdx = 0;
-  let reflexQuizIdx = 0;
-  let reflexSeed = 0;
-  let slideSeq = 1;
-
-  const pushFlashcardSlide = () => {
-    if (cardIdx >= orderedNormalCards.length) return false;
-    const card = orderedNormalCards[cardIdx];
-    cardIdx += 1;
-    slides.push({
-      id: `reel-fc-${card.id}-${slideSeq}`,
-      type: 'flashcard',
-      badgeIndex: String(slideSeq).padStart(2, '0'),
-      isDue: dueIdSet.has(card.id),
-      card,
-    });
-    slideSeq += 1;
-    return true;
-  };
-
-  const pushBookSlide = () => {
-    if (bookIdx >= orderedBooks.length) return false;
-    const highlight = orderedBooks[bookIdx];
-    bookIdx += 1;
-    slides.push({
-      id: `reel-bk-${highlight.id}-${slideSeq}`,
-      type: 'book',
-      badgeIndex: String(slideSeq).padStart(2, '0'),
-      highlight,
-    });
-    slideSeq += 1;
-    return true;
-  };
-
-  const pushReflexSlide = () => {
-    while (reflexQuizIdx < orderedReflexQuizzes.length) {
-      const quizCard = orderedReflexQuizzes[reflexQuizIdx];
-      reflexQuizIdx += 1;
-      const parsed = parseReflexQuizCard(quizCard);
-      if (!parsed) continue;
-      slides.push({
-        id: `reel-rf-${quizCard.id}-${slideSeq}`,
-        type: 'reflex',
-        badgeIndex: String(slideSeq).padStart(2, '0'),
-        challenge: {
-          target: {
-            id: quizCard.id,
-            front: parsed.question,
-            back: quizCard.back,
-          },
-          options: parsed.options,
-          explanation: parsed.explanation,
-          deck: quizCard.deck || parsed.deck,
-          isCustomQuiz: true,
-        },
-      });
-      slideSeq += 1;
-      return true;
-    }
-
-    if (normalCards.length < 2 || orderedNormalCards.length === 0) return false;
-    const refCard = orderedNormalCards[(reflexSeed + 1) % orderedNormalCards.length] || orderedNormalCards[0];
-    const challenge = buildReflexChallenge(normalCards, refCard, reflexSeed + 1);
-    if (!challenge) return false;
-    reflexSeed += 1;
-    slides.push({
-      id: `reel-rf-${challenge.target.id}-${slideSeq}`,
-      type: 'reflex',
-      badgeIndex: String(slideSeq).padStart(2, '0'),
-      challenge,
-    });
-    slideSeq += 1;
-    return true;
-  };
-
-  // Nếu có focusId là Book highlight hoặc Reflex Quiz thì ưu tiên đặt lên slide đầu tiên
-  if (focusId && orderedBooks[0] && String(orderedBooks[0].id) === String(focusId)) {
-    pushBookSlide();
-  } else if (focusId && orderedReflexQuizzes[0] && String(orderedReflexQuizzes[0].id) === String(focusId)) {
-    pushReflexSlide();
-  }
-
-  if (isGapFiller && orderedNormalCards.length > 0) {
-    // Phiên ôn nhanh từ Smart Gap Filler: ưu tiên đủ số lượng Flashcard + Reflex xen kẽ Book
-    const cardCap = Math.min(targetCardsCount, orderedNormalCards.length);
-    while (
-      slides.length < maxSlides &&
-      (cardIdx < cardCap || bookIdx < Math.min(1, orderedBooks.length) || reflexQuizIdx < orderedReflexQuizzes.length)
-    ) {
-      if (cardIdx < cardCap) pushFlashcardSlide();
-      if (slides.length >= maxSlides) break;
-      if ((cardIdx >= 2 && reflexSeed === 0) || reflexQuizIdx < orderedReflexQuizzes.length) pushReflexSlide();
-      if (slides.length >= maxSlides) break;
-      if (bookIdx === 0 && orderedBooks.length > 0 && cardIdx >= Math.min(2, cardCap)) {
-        pushBookSlide();
-      }
-      if (
-        cardIdx >= cardCap &&
-        bookIdx >= Math.min(1, orderedBooks.length) &&
-        reflexQuizIdx >= orderedReflexQuizzes.length
-      ) {
-        break;
-      }
-    }
-  } else {
-    while (
-      slides.length < maxSlides &&
-      (cardIdx < orderedNormalCards.length || bookIdx < orderedBooks.length || reflexQuizIdx < orderedReflexQuizzes.length)
-    ) {
-      const addedFc = pushFlashcardSlide();
-      if (slides.length >= maxSlides) break;
-
-      const addedBk = pushBookSlide();
-      if (slides.length >= maxSlides) break;
-
-      const canPushReflex =
-        reflexQuizIdx < orderedReflexQuizzes.length || (normalCards.length >= 2 && slides.length >= 2);
-      const addedRf = canPushReflex ? pushReflexSlide() : false;
-      if (slides.length >= maxSlides) break;
-
-      if (!addedFc && !addedBk && !addedRf) break;
-    }
-  }
-
-  return slides;
-}
-
-export const buildReelsFeed = buildLearningReelsQueue;
 
 /**
  * Tách nội dung trang sách thành các đoạn text thuần (chưa HTML) để render highlight an toàn XSS.
@@ -1172,7 +823,7 @@ export function filterVaultItems({
     bookHighlights: matchedBooks,
     stats: {
       totalFlashcards: activeCards.length,
-      dueCount: getDueFlashcards(activeCards, nowDate).length,
+      dueCount: forecastDueCards(activeCards, nowDate).dueNow,
       totalBooks: activeBooks.length,
       highlightedCount: activeBooks.filter((b) => b.isHighlighted).length,
       totalReflexQuizzes: activeCards.filter(isReflexQuizCard).length,
@@ -1314,29 +965,31 @@ export function buildMemoryLadder(flashcards = []) {
 }
 
 /**
- * Số thẻ đang đến hạn và số thẻ sẽ đến hạn thêm trong ngày mai.
+ * Số thẻ cần ôn lúc này và sắp tới. Thẻ chưa học lần nào đếm riêng vì chưa có gì để quên.
  * @param {Array<Record<string, unknown>>} [flashcards=[]]
  * @param {Date|string|number} [nowDate=new Date()]
- * @returns {{ dueNow: number, dueLaterToday: number, dueTomorrow: number }}
+ * @returns {{ dueNow: number, dueLaterToday: number, dueTomorrow: number, newCount: number }}
  */
 export function forecastDueCards(flashcards = [], nowDate = new Date()) {
   const now = toValidDate(nowDate);
   const todayStr = formatLocalDateISO(now);
   const tomorrowStr = addDaysISO(todayStr, 1);
-  let dueNow = 0;
-  let dueLaterToday = 0;
-  let dueTomorrow = 0;
+  const forecast = { dueNow: 0, dueLaterToday: 0, dueTomorrow: 0, newCount: 0 };
   for (const card of Array.isArray(flashcards) ? flashcards : []) {
-    if (!card) continue;
-    if (isCardDueForSrs(card, now)) {
-      dueNow += 1;
+    if (!card || card.isArchived) continue;
+    if (!(Number(card.reviewCount) > 0)) {
+      forecast.newCount += 1;
       continue;
     }
-    const dueDate = card.nextReviewAt ? formatLocalDateISO(card.nextReviewAt) : '';
-    if (dueDate === todayStr) dueLaterToday += 1;
-    else if (dueDate === tomorrowStr) dueTomorrow += 1;
+    if (isCardDueForSrs(card, now)) {
+      forecast.dueNow += 1;
+      continue;
+    }
+    const dueDate = formatLocalDateISO(card.nextReviewAt);
+    if (dueDate === todayStr) forecast.dueLaterToday += 1;
+    else if (dueDate === tomorrowStr) forecast.dueTomorrow += 1;
   }
-  return { dueNow, dueLaterToday, dueTomorrow };
+  return forecast;
 }
 
 /**

@@ -497,37 +497,14 @@ aside .nav-item-active {
 }
 
 /* ==========================================================================
-   Study V9 — Learning Reels, 3D Holo Card, Book Highlighter & Stamp
+   Study V9 — Trang sách: bút dạ quang và con dấu
    ========================================================================== */
 .font-book {
     font-family: 'Newsreader', Georgia, serif;
 }
 
-.study-reel-container {
-    scroll-snap-type: y mandatory;
-    scroll-behavior: smooth;
-    overscroll-behavior-y: contain;
-}
-
-.study-reel-slide {
-    height: 100%;
-    min-height: 100%;
-    scroll-snap-align: start;
-    scroll-snap-stop: always;
-}
-
-.holo-card {
-    transform-style: preserve-3d;
-    transition: transform 0.15s ease-out;
-    background: linear-gradient(135deg, #141416 0%, #0A0A0C 100%);
-}
-
-.holo-glare {
-    background: radial-gradient(circle at var(--mx, 50%) var(--my, 50%), rgba(204, 255, 0, 0.16) 0%, transparent 60%);
-}
-
 .highlight-ink {
-    background: linear-gradient(90deg, #CCFF00 50%, transparent 50%);
+    background: linear-gradient(90deg, rgb(var(--st, 204 255 0)) 50%, transparent 50%);
     background-size: 200% 100%;
     background-position: 100% 0;
     transition: background-position 0.65s cubic-bezier(0.22, 1, 0.36, 1), color 0.3s ease;
@@ -622,48 +599,323 @@ aside .nav-item-active {
 }
 
 /* ==========================================================================
-   Học tập: thẻ lật 3D
+   Học tập: sảnh, sân chơi, rương. Màu nhấn --st đổi theo bộ màu đang mặc.
    ========================================================================== */
-.flip-scene {
-    perspective: 1200px;
+.study-hero {
+    background: radial-gradient(120% 90% at 50% 0%, rgb(var(--st) / 0.24) 0%, transparent 70%);
 }
 
-.flip-inner {
-    position: absolute;
-    inset: 0;
-    transform-style: preserve-3d;
-    transition: transform 0.55s cubic-bezier(0.3, 0.9, 0.3, 1);
+/* Nút có đế nổi, bấm xuống thì lún: cho ngón tay cảm giác chạm thật. */
+.game-btn {
+    --face: #1c1c20;
+    --edge: #35353c;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 60px;
+    padding: 12px 16px;
+    border-radius: 6px;
+    background: var(--face);
+    box-shadow: 0 4px 0 var(--edge);
+    color: #fff;
+    font-weight: 700;
+    line-height: 1.3;
+    text-align: left;
+    overflow-wrap: anywhere;
+    touch-action: manipulation;
+    transition: transform 0.06s, box-shadow 0.06s, background-color 0.15s, opacity 0.2s;
 }
 
-.flip-scene.is-flipped .flip-inner {
-    transform: rotateY(180deg);
+.game-btn:active:not(:disabled),
+.game-btn.is-picked {
+    transform: translateY(4px);
+    box-shadow: none;
 }
 
-.flip-face {
-    position: absolute;
-    inset: 0;
-    backface-visibility: hidden;
-    -webkit-backface-visibility: hidden;
+.game-btn.is-yes,
+.game-btn.is-right {
+    --face: rgb(var(--st));
+    --edge: color-mix(in srgb, rgb(var(--st)) 55%, #000);
+    color: #050505;
+    font-weight: 800;
 }
 
-.flip-face-back {
-    transform: rotateY(180deg);
+.game-btn.is-right {
+    animation: game-pop 0.32s var(--ff-ease-out);
 }
 
-@keyframes memory-dot-pop {
-    0% {
-        transform: scale(0.2);
+.game-btn.is-no,
+.game-btn.is-wrong {
+    --face: #5a1626;
+    --edge: #350b15;
+    color: #ffe1e7;
+}
+
+.game-btn.is-off {
+    opacity: 0.4;
+}
+
+.game-btn.is-picked {
+    --face: rgb(var(--st) / 0.2);
+    outline: 2px solid rgb(var(--st));
+    outline-offset: -2px;
+}
+
+.game-btn.is-done {
+    transform: scale(0.94);
+    background: rgb(var(--st) / 0.14);
+    box-shadow: none;
+    color: rgb(var(--st));
+    opacity: 0.45;
+}
+
+.pair-btn {
+    height: 100%;
+    min-height: 76px;
+    padding: 10px 12px;
+    justify-content: center;
+    text-align: center;
+}
+
+.tile-btn {
+    width: auto;
+    min-height: 52px;
+    min-width: 52px;
+    justify-content: center;
+}
+
+.play-btn {
+    min-height: 84px;
+}
+
+.study-tag {
+    flex-shrink: 0;
+    padding: 3px 9px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 800;
+    white-space: nowrap;
+}
+
+.study-card {
+    border: 1px solid #2c2c33;
+    background: linear-gradient(160deg, #1a1a1e 0%, #0d0d10 100%);
+}
+
+.deck-rank {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+    border-radius: 6px;
+    color: var(--rank);
+    background: color-mix(in srgb, var(--rank) 16%, transparent);
+}
+
+/* Đúng liền càng dài, viền sân càng sáng. */
+.study-stage {
+    transition: box-shadow 0.4s;
+}
+
+.study-stage[data-heat='2'] {
+    box-shadow: inset 0 0 70px rgb(var(--st) / 0.22);
+}
+
+.study-stage[data-heat='3'] {
+    box-shadow: inset 0 0 90px rgb(var(--st) / 0.42);
+}
+
+.study-multiplier {
+    font-size: 20px;
+    font-weight: 700;
+    color: rgb(var(--st));
+}
+
+.study-multiplier.is-bump {
+    animation: multiplier-bump 0.45s var(--ff-ease-out);
+}
+
+@keyframes multiplier-bump {
+    40% {
+        transform: scale(1.7) rotate(-8deg);
     }
-    60% {
-        transform: scale(1.7);
+}
+
+.stage-enter {
+    animation: stage-enter 0.26s var(--ff-ease-out);
+}
+
+@keyframes stage-enter {
+    from {
+        transform: translateX(42px);
+        opacity: 0;
+    }
+}
+
+@keyframes game-pop {
+    45% {
+        transform: scale(1.04);
+    }
+}
+
+.study-verdict {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 76px;
+    padding: 12px 16px;
+    border-radius: 6px;
+    text-align: left;
+    animation: verdict-in 0.22s var(--ff-ease-out);
+}
+
+.study-verdict.is-good {
+    background: rgb(var(--st));
+    color: #050505;
+}
+
+.study-verdict.is-bad {
+    background: #fcd34d;
+    color: #1c1300;
+}
+
+@keyframes verdict-in {
+    from {
+        transform: translateY(100%);
+        opacity: 0;
+    }
+}
+
+.study-reveal,
+.study-rise {
+    animation: study-rise 0.45s var(--ff-ease-out) backwards;
+}
+
+@keyframes study-rise {
+    from {
+        transform: translateY(18px);
+        opacity: 0;
+    }
+}
+
+.chest-ready {
+    animation: chest-wiggle 1.6s ease-in-out infinite;
+}
+
+@keyframes chest-wiggle {
+    0%,
+    60%,
+    100% {
+        transform: rotate(0);
+    }
+    68%,
+    84% {
+        transform: rotate(-7deg) scale(1.05);
+    }
+    76%,
+    92% {
+        transform: rotate(7deg) scale(1.05);
+    }
+}
+
+.chest-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 120;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    background: #050505;
+}
+
+.chest-rays {
+    position: absolute;
+    left: 50%;
+    top: 38%;
+    width: 200vmax;
+    height: 200vmax;
+    translate: -50% -50%;
+    background: repeating-conic-gradient(rgb(var(--st) / 0.16) 0 10deg, transparent 10deg 24deg);
+    -webkit-mask-image: radial-gradient(circle, #000 0, transparent 42%);
+    mask-image: radial-gradient(circle, #000 0, transparent 42%);
+    animation: chest-rays 26s linear infinite, study-fade 0.5s 0.75s backwards;
+}
+
+@keyframes chest-rays {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@keyframes study-fade {
+    from {
+        opacity: 0;
+    }
+}
+
+.chest-burst {
+    animation: chest-burst 0.95s ease-in-out;
+}
+
+@keyframes chest-burst {
+    0% {
+        transform: scale(0.6);
+    }
+    20%,
+    44%,
+    64% {
+        transform: rotate(-9deg) scale(1);
+    }
+    32%,
+    54%,
+    72% {
+        transform: rotate(9deg) scale(1.04);
+    }
+    84% {
+        transform: scale(0.88, 0.78);
     }
     100% {
-        transform: scale(1);
+        transform: none;
     }
 }
 
-.memory-dot-new {
-    animation: memory-dot-pop 0.5s var(--ff-ease-out);
+.chest-burst svg {
+    overflow: visible;
+}
+
+.chest-burst .chest-lid {
+    transform-origin: 8px 28px;
+    transform: translateY(-3px) rotate(-26deg);
+    animation: chest-lid 0.3s 0.75s var(--ff-ease-out) backwards;
+}
+
+@keyframes chest-lid {
+    from {
+        transform: none;
+    }
+}
+
+.chest-prize {
+    animation: study-rise 0.45s 0.95s var(--ff-ease-out) backwards;
+}
+
+@keyframes study-timer {
+    to {
+        transform: scaleX(0);
+    }
+}
+
+.study-timer-bar {
+    transform-origin: left;
+}
+
+.study-timer-bar.is-running {
+    animation: study-timer var(--study-timer, 8s) linear forwards;
 }
 
 @keyframes grow-up {
@@ -780,13 +1032,21 @@ aside .nav-item-active {
     .animate-bump,
     .now-dot,
     .calendar-focus-highlight,
-    .holo-card,
     .highlight-ink,
     .study-stamp-active,
     .study-shake,
     .swipe-card,
-    .flip-inner,
-    .memory-dot-new,
+    .game-btn,
+    .study-multiplier.is-bump,
+    .stage-enter,
+    .study-verdict,
+    .study-reveal,
+    .study-rise,
+    .chest-ready,
+    .chest-rays,
+    .chest-burst,
+    .chest-lid,
+    .chest-prize,
     .grow-up,
     .day-sun,
     .arc-draw {

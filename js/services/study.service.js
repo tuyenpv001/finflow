@@ -5,13 +5,13 @@
  */
 
 import { supabase, isSupabaseConfigured } from '../config/supabase.config.js';
+import { computeNextSrsState } from '../rules/study.engine.js';
 import { createNotification, getNotifySettings } from './notify.service.js';
 import { evaluateStudyNotificationCandidates, isQuietHours } from '../rules/notify.rules.js';
 import {
   STARTER_BOOK_HIGHLIGHTS,
   STARTER_FLASHCARDS,
   STUDY_XP_REWARDS,
-  computeNextSrsState,
   formatLocalDateISO,
   parseAndValidateStudyImportJson,
 } from '../rules/study.rules.js';
@@ -24,6 +24,8 @@ export const STUDY_TABLES = Object.freeze({
 });
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+/** Trang sách đọc lại thưa dần theo số lần đã đọc. */
+const BOOK_REVIEW_DAYS = [3, 7, 16, 35, 80];
 const HEX_COLOR_REGEX = /^#[0-9A-Fa-f]{6}$/;
 
 function isUuid(value) {
@@ -261,7 +263,8 @@ export async function loadStudyBundle(userId = null) {
       .select('*')
       .eq('user_id', uid)
       .order('study_date', { ascending: false })
-      .limit(180),
+      // Cấp độ cộng dồn từ nhật ký nên cần nhiều hơn một mùa.
+      .limit(1000),
   ]);
 
   const missing =
@@ -281,6 +284,7 @@ export async function loadStudyBundle(userId = null) {
   }
 
   return {
+    userId: uid,
     flashcards: (assertResult(fcRes, 'Lỗi tải kho Flashcard') || []).map(mapFlashcardFromDb),
     books: (assertResult(booksRes, 'Lỗi tải danh mục sách') || []).map(mapBookFromDb),
     bookHighlights: (assertResult(hlRes, 'Lỗi tải ghi chú sách') || []).map(mapBookHighlightFromDb),
@@ -385,11 +389,21 @@ export async function deleteFlashcard(id, userId = null) {
   return true;
 }
 
-export async function recordFlashcardReview(card, rating, { userId = null, nowDate = new Date() } = {}) {
+/**
+ * Lưu một lần ôn thẻ: lịch ôn mới của thẻ và nhật ký trong ngày.
+ * @param {object} card Thẻ trước khi ôn.
+ * @param {'again'|'hard'|'master'|'easy'} grade
+ * @param {{ userId?: string|null, nowDate?: Date, xp?: number, reflexPassed?: boolean, comboCount?: number }} [options]
+ */
+export async function recordFlashcardReview(
+  card,
+  grade,
+  { userId = null, nowDate = new Date(), xp = 0, reflexPassed = false, comboCount = 0 } = {}
+) {
   if (!card?.id || !isUuid(card.id)) throw new Error('Mã thẻ Flashcard không hợp lệ.');
   const client = requireSupabase();
   const uid = await resolveUserId(userId);
-  const srsNext = computeNextSrsState(card, rating, nowDate);
+  const srsNext = computeNextSrsState(card, grade, nowDate);
 
   const updRes = await client
     .from(STUDY_TABLES.FLASHCARDS)
@@ -406,16 +420,14 @@ export async function recordFlashcardReview(card, rating, { userId = null, nowDa
     .eq('user_id', uid)
     .select()
     .single();
+  assertResult(updRes, 'Không thể lưu lịch ôn của thẻ');
 
-  const updatedCard = mapFlashcardFromDb(assertResult(updRes, 'Không thể lưu tiến độ SRS thẻ'));
-  const xpAwarded = rating === 'master' ? STUDY_XP_REWARDS.FLASHCARD_MASTER : 0;
-  const dateStr = formatLocalDateISO(nowDate);
-  const dailyLog = await incrementStudyDailyLog(client, uid, dateStr, {
+  return incrementStudyDailyLog(client, uid, formatLocalDateISO(nowDate), {
     cardsReviewedDelta: 1,
-    xpDelta: xpAwarded,
+    reflexPassedDelta: reflexPassed ? 1 : 0,
+    xpDelta: xp,
+    comboCount,
   });
-
-  return { card: updatedCard, dailyLog, xpAwarded };
 }
 
 // ============================================================================
@@ -604,7 +616,9 @@ export async function markBookHighlighted(
   const uid = await resolveUserId(userId);
   const now = nowDate instanceof Date && !Number.isNaN(nowDate.getTime()) ? nowDate : new Date();
   const nowIso = now.toISOString();
-  const nextReviewIso = new Date(now.getTime() + 3 * 86400000).toISOString();
+  const reviewed = Math.max(0, Number(highlightItem.reviewCount) || 0);
+  const nextReviewDays = BOOK_REVIEW_DAYS[Math.min(reviewed, BOOK_REVIEW_DAYS.length - 1)];
+  const nextReviewIso = new Date(now.getTime() + nextReviewDays * 86400000).toISOString();
 
   const existingList = Array.isArray(highlightItem.highlights) ? highlightItem.highlights : [];
   const cleanTarget = cleanText(highlightText, 500);
@@ -652,23 +666,6 @@ export async function markBookHighlighted(
   });
 
   return { highlight: updatedHighlight, dailyLog, xpAwarded };
-}
-
-// ============================================================================
-// Reflex 5s Progress
-// ============================================================================
-
-export async function recordReflexPass(comboCount = 1, { userId = null, nowDate = new Date() } = {}) {
-  const client = requireSupabase();
-  const uid = await resolveUserId(userId);
-  const xpAwarded = STUDY_XP_REWARDS.REFLEX_PASS;
-  const dailyLog = await incrementStudyDailyLog(client, uid, formatLocalDateISO(nowDate), {
-    reflexPassedDelta: 1,
-    xpDelta: xpAwarded,
-    comboCount,
-  });
-
-  return { dailyLog, xpAwarded };
 }
 
 // ============================================================================

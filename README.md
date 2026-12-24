@@ -26,12 +26,15 @@ FinFlow là ứng dụng web đơn trang (SPA) quản lý tài chính cá nhân 
   - Bầu trời đổi theo giờ thật, đếm ngược tới việc tiếp theo và bấm xong ngay tại đó.
   - Biểu đồ việc xong 14 ngày, tâm trạng mỗi ngày, vòng nhắc bảo trì định kỳ (nút **Đã làm** tính lại chu kỳ).
 - **Học tập:**
-  - Thẻ lật: vuốt phải khi đã thuộc, vuốt trái để ôn lại. Mỗi thẻ chấm một lần mỗi vòng và báo ngày gặp lại.
-  - Màn tổng kết cuối vòng và biểu đồ **Trí nhớ của bạn** trong Kho Báu.
+  - **Vào màn:** mỗi màn khoảng 8 thẻ, thẻ sắp quên hỏi trước, thẻ sai và thẻ mới quay lại sau vài câu. Thẻ mới được đoán trước rồi mới xem đáp án.
+  - Câu hỏi đổi kiểu liên tục (đúng/sai, chọn đáp án, điền chỗ trống, ghép câu, ghép cặp, trả lời nhanh), khó dần theo độ nhớ của từng thẻ. Đúng liền 4 câu được nhân đôi điểm, 8 câu nhân ba.
+  - **Chớp nhoáng 60 giây:** vuốt đúng/sai, đua với kỷ lục của mình.
+  - Xong 3 việc trong ngày thì mở rương nhận bộ màu mới. Cấp độ, hạng từng bộ thẻ và số rương đều tính từ nhật ký học, không cần thêm bảng. Màu đang dùng, số rương đã mở và kỷ lục chỉ lưu trên máy.
+  - Luật nhớ và ra câu hỏi ở `js/rules/study.engine.js`, luật chơi ở `js/rules/study.game.js`.
 - **Sổ Đánh Giá:**
   - **Có nên mua không?** trả lời ngay từ các đánh giá cũ; món vừa mua bên FinFlow hiện thành chồng thẻ để vuốt chấm.
 - **Chuyển ứng dụng:** mỗi ô hiện tình trạng hôm nay (chỉ lưu dòng chữ ngắn trên máy, xóa khi đăng xuất).
-- **Nhắc việc:** thông báo của hệ điều hành cho lịch, bảo trì và thẻ học đến hạn. Bật theo từng máy trong **Trung tâm thông báo**. Muốn nhận cả khi đã đóng ứng dụng thì làm mục 6.
+- **Nhắc việc:** thông báo của hệ điều hành cho lịch, bảo trì và thẻ học sắp quên. Bật theo từng máy trong **Trung tâm thông báo**. Muốn nhận cả khi đã đóng ứng dụng thì làm mục 6.
 - **Kế hoạch & Cài đặt (Plan & Settings):**
   - **Ngân sách:** Thiết lập hạn mức theo danh mục với 4 trạng thái cảnh báo (`An toàn`, `Cảnh báo >=70%`, `Nguy hiểm >=90%`, `Vượt hạn mức`).
   - **Mục tiêu tiết kiệm:** Theo dõi tiến độ và nạp tiền tích lũy.

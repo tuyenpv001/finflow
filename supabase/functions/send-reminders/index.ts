@@ -251,10 +251,8 @@ var DAY_ARC_WINDOW = Object.freeze({ START: 5 * 60, END: 23 * 60 });
 // js/rules/study.rules.js
 var ISO_DATE_REGEX2 = /^\d{4}-\d{2}-\d{2}$/;
 var STUDY_XP_REWARDS = Object.freeze({
-  FLASHCARD_MASTER: 20,
   BOOK_HIGHLIGHT: 25,
-  BOOK_REVIEW: 10,
-  REFLEX_PASS: 30
+  BOOK_REVIEW: 10
 });
 var SRS_LIMITS = Object.freeze({
   MIN_BOX: 1,
@@ -387,11 +385,6 @@ function toValidDate(dateInput = /* @__PURE__ */ new Date()) {
   const parsed = new Date(dateInput ?? Date.now());
   return Number.isNaN(parsed.getTime()) ? /* @__PURE__ */ new Date() : parsed;
 }
-function toTimestampMs(value) {
-  if (!value) return 0;
-  const ms = new Date(value).getTime();
-  return Number.isFinite(ms) ? ms : 0;
-}
 function formatLocalDateISO2(dateInput = /* @__PURE__ */ new Date()) {
   if (typeof dateInput === "string" && ISO_DATE_REGEX2.test(dateInput.trim())) {
     return dateInput.trim();
@@ -414,16 +407,6 @@ function isCardDueForSrs(card, nowDate = /* @__PURE__ */ new Date()) {
   const dueMs = new Date(card.nextReviewAt).getTime();
   if (!Number.isFinite(dueMs)) return true;
   return dueMs <= nowMs;
-}
-function getDueFlashcards(flashcards = [], nowDate = /* @__PURE__ */ new Date()) {
-  const list = Array.isArray(flashcards) ? flashcards : [];
-  return list.filter((card) => isCardDueForSrs(card, nowDate)).sort((a, b) => {
-    const dueDiff = toTimestampMs(a.nextReviewAt) - toTimestampMs(b.nextReviewAt);
-    if (dueDiff !== 0) return dueDiff;
-    const boxDiff = (Number(a.box) || 1) - (Number(b.box) || 1);
-    if (boxDiff !== 0) return boxDiff;
-    return toTimestampMs(a.createdAt) - toTimestampMs(b.createdAt);
-  });
 }
 function isStudyDayCompleted(log) {
   if (!log || typeof log !== "object") return false;
@@ -477,6 +460,27 @@ function computeStudyProgressStats(dailyLogs = [], nowDate = /* @__PURE__ */ new
   };
 }
 var WEEK_LABELS_MON_FIRST = Object.freeze(["T2", "T3", "T4", "T5", "T6", "T7", "CN"]);
+function forecastDueCards(flashcards = [], nowDate = /* @__PURE__ */ new Date()) {
+  const now = toValidDate(nowDate);
+  const todayStr = formatLocalDateISO2(now);
+  const tomorrowStr = addDaysISO(todayStr, 1);
+  const forecast = { dueNow: 0, dueLaterToday: 0, dueTomorrow: 0, newCount: 0 };
+  for (const card of Array.isArray(flashcards) ? flashcards : []) {
+    if (!card || card.isArchived) continue;
+    if (!(Number(card.reviewCount) > 0)) {
+      forecast.newCount += 1;
+      continue;
+    }
+    if (isCardDueForSrs(card, now)) {
+      forecast.dueNow += 1;
+      continue;
+    }
+    const dueDate = formatLocalDateISO2(card.nextReviewAt);
+    if (dueDate === todayStr) forecast.dueLaterToday += 1;
+    else if (dueDate === tomorrowStr) forecast.dueTomorrow += 1;
+  }
+  return forecast;
+}
 
 // js/rules/notify.rules.js
 var NOTIFY_APP_IDS = Object.freeze(["finflow", "calendar", "study", "reviews", "os"]);
@@ -722,14 +726,15 @@ function evaluateStudyNotificationCandidates({
   const activeFlashcards = (Array.isArray(flashcards) ? flashcards : []).filter(
     (card) => card && !card.isArchived
   );
-  const dueCards = getDueFlashcards(activeFlashcards, now);
-  if (dueCards.length > 0) {
+  const { dueNow, newCount } = forecastDueCards(activeFlashcards, now);
+  if (dueNow > 0 || newCount > 0) {
+    const minutes = Math.max(1, Math.round(dueNow * 15 / 60));
     candidates.push({
       app_id: "study",
       type: STUDY_NOTIFY_TYPES.SRS_DUE,
       dedupe_key: buildDedupeKey("study", STUDY_NOTIFY_TYPES.SRS_DUE, "daily", todayStr),
-      title: `Có ${dueCards.length} thẻ Flashcard đến hạn ôn SRS`,
-      body: "Mở Learning Reels lướt nhanh để khóa trí nhớ và nhận +20 XP mỗi thẻ.",
+      title: dueNow > 0 ? `${dueNow} thẻ sắp quên` : `${newCount} thẻ mới chờ bạn`,
+      body: dueNow > 0 ? `Ôn đúng lúc này nhớ lâu nhất, khoảng ${minutes} phút.` : "Học thử vài thẻ, khoảng 2 phút.",
       action_payload: {
         app: "study",
         app_id: "study",
@@ -1013,6 +1018,37 @@ function mapDailyPulseFromDb(row) {
     updatedAt: row.updated_at ?? null
   };
 }
+
+// js/rules/study.engine.js
+var STUDY_MODES = Object.freeze({
+  FLIP: "flip",
+  REVERSE: "reverse",
+  CHOICE: "choice",
+  CLOZE: "cloze",
+  BUILD: "build",
+  SPEED: "speed",
+  QUIZ: "quiz",
+  VERDICT: "verdict",
+  PICK: "pick",
+  GAP: "gap",
+  PAIRS: "pairs"
+});
+var MODE_XP = Object.freeze({
+  flip: 10,
+  verdict: 8,
+  choice: 10,
+  pairs: 10,
+  pick: 12,
+  gap: 12,
+  quiz: 12,
+  reverse: 14,
+  cloze: 14,
+  build: 16,
+  speed: 16
+});
+var FILLER_WORDS = new Set(
+  "và là của những các một để thì mà có không được cho với trong này đó bạn tôi khi như từ ra vào the a an to of is are and in on it you".split(" ")
+);
 
 // js/services/study.service.js
 var STUDY_TABLES = Object.freeze({

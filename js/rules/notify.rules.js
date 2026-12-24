@@ -13,8 +13,8 @@ import {
 } from './calendar.rules.js';
 import {
   computeStudyProgressStats,
+  forecastDueCards,
   formatLocalDateISO as formatStudyDateISO,
-  getDueFlashcards,
 } from './study.rules.js';
 
 export const NOTIFY_APP_IDS = Object.freeze(['finflow', 'calendar', 'study', 'reviews', 'os']);
@@ -513,14 +513,19 @@ export function evaluateStudyNotificationCandidates({
   );
 
   // 1. Có thẻ Flashcard đến hạn ôn tập SRS
-  const dueCards = getDueFlashcards(activeFlashcards, now);
-  if (dueCards.length > 0) {
+  const { dueNow, newCount } = forecastDueCards(activeFlashcards, now);
+  if (dueNow > 0 || newCount > 0) {
+    // Ước lượng 15 giây một thẻ; vòng học đầu tiên chỉ dài khoảng 2 phút.
+    const minutes = Math.max(1, Math.round((dueNow * 15) / 60));
     candidates.push({
       app_id: 'study',
       type: STUDY_NOTIFY_TYPES.SRS_DUE,
       dedupe_key: buildDedupeKey('study', STUDY_NOTIFY_TYPES.SRS_DUE, 'daily', todayStr),
-      title: `Có ${dueCards.length} thẻ Flashcard đến hạn ôn SRS`,
-      body: 'Mở Learning Reels lướt nhanh để khóa trí nhớ và nhận +20 XP mỗi thẻ.',
+      title: dueNow > 0 ? `${dueNow} thẻ sắp quên` : `${newCount} thẻ mới chờ bạn`,
+      body:
+        dueNow > 0
+          ? `Ôn đúng lúc này nhớ lâu nhất, khoảng ${minutes} phút.`
+          : 'Học thử vài thẻ, khoảng 2 phút.',
       action_payload: {
         app: 'study',
         app_id: 'study',
