@@ -258,6 +258,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
   modalOverlay.id = MODAL_ID;
   modalOverlay.setAttribute('role', 'dialog');
   modalOverlay.setAttribute('aria-modal', 'true');
+  modalOverlay.setAttribute('aria-labelledby', 'tx-modal-title');
   modalOverlay.className =
     'fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4';
 
@@ -267,25 +268,17 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
       class="w-full sm:max-w-lg max-h-[90dvh] bg-white rounded-t-[6px] sm:rounded-[6px] shadow-2xl flex flex-col overflow-hidden"
     >
       <!-- Fixed Header -->
-      <div class="px-4 pt-2.5 pb-3.5 sm:py-4 border-b border-slate-100 shrink-0 bg-white">
-        <div class="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-2.5 sm:hidden" aria-hidden="true"></div>
+      <div class="px-4 pt-2 pb-1.5 border-b border-slate-100 shrink-0 bg-white">
+        <div class="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-1 sm:hidden" aria-hidden="true"></div>
         <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2.5 min-w-0">
-            <span class="w-9 h-9 rounded-[6px] bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-              <i data-lucide="${isEdit ? 'pencil' : 'plus-circle'}" class="w-5 h-5"></i>
-            </span>
-            <div class="min-w-0">
-              <h3 class="text-lg font-bold text-slate-900 truncate">
-                ${isEdit ? 'Chỉnh sửa giao dịch' : 'Thêm giao dịch mới'}
-              </h3>
-              <p class="text-[13px] text-slate-500 truncate">Ghi chép thu chi nhanh chóng</p>
-            </div>
-          </div>
+          <h2 id="tx-modal-title" class="min-w-0 truncate text-lg font-bold text-slate-900">
+            ${isEdit ? 'Sửa giao dịch' : 'Thêm giao dịch'}
+          </h2>
           <button
             type="button"
             data-action="close-modal"
             aria-label="Đóng"
-            class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] text-slate-400 hover:text-slate-700 hover:bg-slate-100 active:scale-95 flex items-center justify-center shrink-0 transition"
+            class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] text-slate-500 hover:text-slate-700 hover:bg-slate-100 active:scale-95 flex items-center justify-center shrink-0 transition"
           >
             <i data-lucide="x" class="w-5 h-5"></i>
           </button>
@@ -298,22 +291,6 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
           id="tx-error-banner"
           class="hidden rounded-[6px] bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-[13px] font-medium text-rose-700"
         ></div>
-
-        <!-- Purpose Selector (Optional) -->
-        <div class="space-y-2">
-          <div class="flex items-center justify-between gap-2">
-            <span class="inline-flex items-center gap-1.5 min-w-0 text-[15px] font-semibold text-slate-700">
-              <i data-lucide="sparkles" class="w-4 h-4 text-indigo-500"></i>
-              <span class="truncate">Mục đích riêng (Tùy chọn)</span>
-            </span>
-            <p id="tx-error-purpose" class="hidden text-[13px] font-medium text-rose-600"></p>
-          </div>
-          <div id="tx-purpose-selector" class="flex items-center gap-2 overflow-x-auto snap-x pb-1 no-scrollbar"></div>
-          <div
-            id="tx-purpose-hint"
-            class="hidden rounded-[6px] bg-indigo-50/80 border border-indigo-200/80 px-3 py-2 flex items-center justify-between gap-2 text-[13px] text-indigo-800"
-          ></div>
-        </div>
 
         <!-- Type Switcher -->
         <div class="grid grid-cols-2 gap-2 p-1 rounded-[6px] bg-slate-100" id="tx-type-switcher">
@@ -343,7 +320,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
             </label>
             <span
               id="tx-amount-auto-badge"
-              class="hidden inline-flex shrink-0 whitespace-nowrap items-center gap-1 px-2 py-0.5 rounded-[6px] bg-indigo-50 text-indigo-700 text-[13px] font-semibold"
+              class="hidden inline-flex shrink-0 whitespace-nowrap items-center gap-1 px-2 py-0.5 rounded-[6px] bg-emerald-50 text-emerald-800 text-[13px] font-semibold"
             >
               <i data-lucide="calculator" class="w-3.5 h-3.5"></i>
               <span>Tự động từ món</span>
@@ -357,9 +334,9 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
               autocomplete="off"
               placeholder="0"
               value="${initialAmount > 0 ? escapeHtml(formatCurrencyVND(initialAmount, false)) : ''}"
-              class="w-full min-w-0 pr-12 pl-4 py-3.5 rounded-[6px] bg-slate-50 border border-slate-200 text-2xl font-bold tabular-nums text-slate-900 placeholder:text-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition"
+              class="w-full min-w-0 pr-12 pl-4 py-3.5 rounded-[6px] bg-slate-50 border border-slate-200 text-2xl font-bold tabular-nums text-slate-900 placeholder:text-slate-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600 transition"
             />
-            <span class="absolute right-4 top-1/2 -translate-y-1/2 text-lg font-bold text-slate-400 pointer-events-none">₫</span>
+            <span class="absolute right-4 top-1/2 -translate-y-1/2 text-lg font-bold text-slate-500 pointer-events-none">₫</span>
           </div>
           <p id="tx-error-amount" class="hidden text-[13px] font-medium text-rose-600"></p>
           <div
@@ -374,7 +351,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
                 <button
                   type="button"
                   data-preset-amount="${preset.value}"
-                  class="shrink-0 whitespace-nowrap snap-start min-h-[44px] h-11 px-3.5 py-2 rounded-[6px] bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 active:scale-95 text-[15px] font-semibold text-slate-700 transition"
+                  class="shrink-0 whitespace-nowrap snap-start min-h-[44px] h-11 px-3.5 py-2 rounded-[6px] bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 active:scale-95 text-[15px] font-semibold text-slate-700 transition"
                 >
                   ${escapeHtml(preset.label)}
                 </button>
@@ -389,10 +366,10 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
             <button
               type="button"
               id="tx-itemized-toggle-btn"
-              class="min-w-0 max-w-full min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 active:scale-95 text-[15px] font-semibold text-indigo-700 transition"
+              class="min-w-0 max-w-full min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 active:scale-95 text-[15px] font-semibold text-emerald-800 transition"
             >
               <i data-lucide="list-plus" class="w-4 h-4"></i>
-              <span class="truncate">+ Tách chi tiết từng món / Combo</span>
+              <span class="truncate">Tách từng món</span>
             </button>
             <span id="tx-line-items-count-badge" class="hidden text-[13px] font-semibold text-slate-500 shrink-0"></span>
           </div>
@@ -407,7 +384,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
               <button
                 type="button"
                 id="tx-add-line-item-btn"
-                class="shrink-0 whitespace-nowrap min-h-[44px] min-w-[44px] h-11 inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-50 active:scale-95 text-[15px] font-semibold transition"
+                class="shrink-0 whitespace-nowrap min-h-[44px] min-w-[44px] h-11 inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] bg-white border border-emerald-200 text-emerald-800 hover:bg-emerald-50 active:scale-95 text-[15px] font-semibold transition"
               >
                 <i data-lucide="plus" class="w-4 h-4"></i>
                 <span>Thêm món</span>
@@ -417,6 +394,11 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
           </div>
         </div>
 
+          <div
+            id="tx-purpose-hint"
+            class="hidden rounded-[6px] bg-emerald-50/80 border border-emerald-200/80 px-3 py-2 flex items-center justify-between gap-2 text-[13px] text-emerald-900"
+          ></div>
+
         <!-- Category Grid -->
         <div class="space-y-2">
           <div class="flex items-center justify-between gap-2">
@@ -425,7 +407,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
             </div>
             <p id="tx-error-category" class="hidden text-[13px] font-medium text-rose-600"></p>
           </div>
-          <div id="tx-category-grid" class="grid grid-cols-2 min-[400px]:grid-cols-3 sm:grid-cols-4 gap-3"></div>
+          <div id="tx-category-grid" class="grid grid-cols-3 gap-2"></div>
         </div>
 
         <!-- Wallet Selector -->
@@ -434,25 +416,25 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
             <span class="text-[15px] font-semibold text-slate-700">Ví thanh toán</span>
             <p id="tx-error-wallet" class="hidden text-[13px] font-medium text-rose-600"></p>
           </div>
-          <div id="tx-wallet-list" class="grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
+          <div id="tx-wallet-list" class="grid grid-cols-2 gap-2"></div>
         </div>
 
         <!-- Date Input -->
         <div class="space-y-2">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <label for="tx-date-input" class="whitespace-nowrap text-[15px] font-semibold text-slate-700">
-              Ngày giao dịch
+              Ngày
             </label>
             <div class="flex items-center gap-1.5">
               <button
                 type="button"
                 data-date-offset="0"
-                class="min-h-[44px] h-11 px-3 py-1.5 whitespace-nowrap rounded-[6px] bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 active:scale-95 text-[13px] font-semibold text-slate-600 transition"
+                class="min-h-[44px] h-11 px-3 py-1.5 whitespace-nowrap rounded-[6px] bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 active:scale-95 text-[13px] font-semibold text-slate-600 transition"
               >Hôm nay</button>
               <button
                 type="button"
                 data-date-offset="-1"
-                class="min-h-[44px] h-11 px-3 py-1.5 whitespace-nowrap rounded-[6px] bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 active:scale-95 text-[13px] font-semibold text-slate-600 transition"
+                class="min-h-[44px] h-11 px-3 py-1.5 whitespace-nowrap rounded-[6px] bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 active:scale-95 text-[13px] font-semibold text-slate-600 transition"
               >Hôm qua</button>
             </div>
           </div>
@@ -460,7 +442,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
             id="tx-date-input"
             type="date"
             value="${escapeHtml(initialDate)}"
-            class="w-full min-h-[44px] h-11 px-3.5 py-2.5 rounded-[6px] bg-slate-50 border border-slate-200 text-base font-medium text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition"
+            class="w-full min-h-[44px] h-11 px-3.5 py-2.5 rounded-[6px] bg-slate-50 border border-slate-200 text-base font-medium text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600 transition"
           />
           <p id="tx-error-date" class="hidden text-[13px] font-medium text-rose-600"></p>
         </div>
@@ -468,7 +450,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
         <!-- Note Input -->
         <div class="space-y-2">
           <label for="tx-note-input" class="block text-[15px] font-semibold text-slate-700">
-            Ghi chú (không bắt buộc)
+            Ghi chú
           </label>
           <input
             id="tx-note-input"
@@ -476,26 +458,40 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
             maxlength="200"
             value="${escapeHtml(initialNote)}"
             placeholder="Ví dụ: Ăn trưa cùng đồng nghiệp..."
-            class="w-full min-h-[44px] h-11 px-3.5 py-2.5 rounded-[6px] bg-slate-50 border border-slate-200 text-base text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition"
+            class="w-full min-h-[44px] h-11 px-3.5 py-2.5 rounded-[6px] bg-slate-50 border border-slate-200 text-base text-slate-800 placeholder:text-slate-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600 transition"
           />
           <p id="tx-error-note" class="hidden text-[13px] font-medium text-rose-600"></p>
+        </div>
+
+        <!-- Purpose Selector (Optional) -->
+        <div class="space-y-2 ${selectablePurposes.length ? '' : 'hidden'}">
+          <div class="flex items-center justify-between gap-2">
+            <span class="min-w-0 truncate text-[15px] font-semibold text-slate-700">Gắn vào mục đích riêng</span>
+            <p id="tx-error-purpose" class="hidden text-[13px] font-medium text-rose-600"></p>
+          </div>
+          <div id="tx-purpose-selector" class="flex items-center gap-2 overflow-x-auto snap-x pb-1 no-scrollbar"></div>
         </div>
       </form>
 
       <!-- Pinned Sticky Footer -->
       <div class="sticky bottom-0 z-10 shrink-0 px-4 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-slate-100 bg-white flex items-center justify-end gap-3">
-        <button
-          type="button"
-          data-action="close-modal"
-          class="whitespace-nowrap min-h-[44px] min-w-[44px] h-11 px-4 py-2.5 rounded-[6px] bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 text-base font-semibold transition"
-        >
-          Hủy
-        </button>
+        ${
+          isEdit && typeof options?.onDelete === 'function'
+            ? `<button
+                type="button"
+                id="tx-delete-btn"
+                class="whitespace-nowrap min-h-[44px] h-12 px-4 inline-flex items-center gap-1.5 rounded-[6px] bg-rose-50 hover:bg-rose-100 active:scale-95 text-rose-700 text-base font-semibold transition"
+              >
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                <span>Xóa</span>
+              </button>`
+            : ''
+        }
         <button
           type="submit"
           form="finflow-tx-form"
           id="tx-submit-btn"
-          class="min-h-[44px] h-11 flex-1 sm:flex-none sm:min-w-[160px] whitespace-nowrap px-5 py-2.5 rounded-[6px] bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-base font-semibold shadow-sm active:scale-95 transition"
+          class="min-h-[44px] h-12 flex-1 whitespace-nowrap px-5 py-2.5 rounded-[6px] bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 disabled:cursor-not-allowed text-white text-base font-semibold shadow-sm active:scale-95 transition"
         >
           ${isEdit ? 'Lưu thay đổi' : 'Lưu giao dịch'}
         </button>
@@ -564,6 +560,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
     clearErrors();
     const { fieldMap, messages } = normalizeValidationErrors(errors);
 
+    let firstShown = null;
     Object.entries(fieldMap).forEach(([field, msg]) => {
       const target =
         fieldErrorElements[field] ||
@@ -571,13 +568,17 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
       if (target && target.classList.contains('hidden')) {
         target.textContent = msg;
         target.classList.remove('hidden');
+        firstShown = firstShown || target;
       }
     });
 
-    if (messages.length > 0 && errorBanner) {
+    // Lỗi đã hiện ngay tại ô nhập thì không lặp lại ở đầu form.
+    if (!firstShown && messages.length > 0 && errorBanner) {
       errorBanner.textContent = messages.join(' • ');
       errorBanner.classList.remove('hidden');
+      firstShown = errorBanner;
     }
+    firstShown?.scrollIntoView({ block: 'center' });
   }
 
   function renderTypeSwitcher() {
@@ -589,7 +590,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
         btn.className =
           btnType === TRANSACTION_TYPES.EXPENSE
             ? 'min-h-[44px] h-11 py-2.5 rounded-[6px] text-[15px] font-semibold active:scale-95 transition flex items-center justify-center gap-1.5 bg-white text-rose-600 shadow-sm'
-            : 'min-h-[44px] h-11 py-2.5 rounded-[6px] text-[15px] font-semibold active:scale-95 transition flex items-center justify-center gap-1.5 bg-white text-emerald-600 shadow-sm';
+            : 'min-h-[44px] h-11 py-2.5 rounded-[6px] text-[15px] font-semibold active:scale-95 transition flex items-center justify-center gap-1.5 bg-white text-emerald-700 shadow-sm';
       } else {
         btn.className =
           'min-h-[44px] h-11 py-2.5 rounded-[6px] text-[15px] font-semibold active:scale-95 transition flex items-center justify-center gap-1.5 text-slate-500 hover:text-slate-700';
@@ -607,7 +608,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
         data-purpose-id=""
         class="shrink-0 whitespace-nowrap snap-start min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[6px] border text-[15px] font-semibold active:scale-95 transition ${
           isGeneral
-            ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
+            ? 'border-emerald-700 bg-emerald-700 text-white shadow-sm'
             : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
         }"
       >
@@ -626,7 +627,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
             data-purpose-id="${escapeHtml(purpose.id)}"
             class="shrink-0 whitespace-nowrap snap-start min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[6px] border text-[15px] font-semibold active:scale-95 transition ${
               selected
-                ? 'border-indigo-500 bg-indigo-50 text-indigo-700 ring-2 ring-indigo-500/20 shadow-sm'
+                ? 'border-emerald-600 bg-emerald-50 text-emerald-800 ring-2 ring-emerald-600/20 shadow-sm'
                 : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
             }"
           >
@@ -652,7 +653,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
           <button
             type="button"
             data-purpose-id=""
-            class="shrink-0 whitespace-nowrap font-semibold text-indigo-600 hover:text-indigo-800 underline underline-offset-2"
+            class="shrink-0 whitespace-nowrap font-semibold text-emerald-700 hover:text-emerald-900 underline underline-offset-2"
           >
             Về thu chi chung
           </button>
@@ -686,7 +687,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
           <span class="min-w-0 truncate text-[15px] font-semibold text-slate-700">
             Danh mục con · ${escapeHtml(activePurpose.name)}
           </span>
-          <span class="px-2 py-0.5 shrink-0 whitespace-nowrap rounded-[6px] bg-indigo-50 text-indigo-700 text-[13px] font-semibold">
+          <span class="px-2 py-0.5 shrink-0 whitespace-nowrap rounded-[6px] bg-emerald-50 text-emerald-800 text-[13px] font-semibold">
             Mục đích riêng
           </span>
         `;
@@ -709,14 +710,14 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
                 data-subcategory-id="${escapeHtml(sc.id)}"
                 class="min-w-0 min-h-[44px] p-2.5 rounded-[6px] border text-center flex flex-col items-center gap-1.5 active:scale-95 transition ${
                   selected
-                    ? 'border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-500/20'
+                    ? 'border-emerald-600 bg-emerald-50 ring-1 ring-emerald-600'
                     : 'border-slate-200/80 bg-white hover:border-slate-300'
                 }"
               >
                 <span class="w-9 h-9 rounded-[6px] flex items-center justify-center ${escapeHtml(style.badgeClass)}" style="${escapeHtml(style.badgeStyle)}">
                   <i data-lucide="${escapeHtml(sc.icon || 'tag')}" class="w-4 h-4"></i>
                 </span>
-                <span class="block w-full min-w-0 text-[13px] font-medium text-slate-700 truncate">${escapeHtml(sc.name)}</span>
+                <span class="w-full min-w-0 text-[13px] leading-tight font-medium text-slate-700 line-clamp-2 break-words">${escapeHtml(sc.name)}</span>
               </button>
             `;
           })
@@ -750,14 +751,14 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
             data-category-id="${escapeHtml(cat.id)}"
             class="min-w-0 min-h-[44px] p-2.5 rounded-[6px] border text-center flex flex-col items-center gap-1.5 active:scale-95 transition ${
               selected
-                ? 'border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-500/20'
+                ? 'border-emerald-600 bg-emerald-50 ring-1 ring-emerald-600'
                 : 'border-slate-200/80 bg-white hover:border-slate-300'
             }"
           >
             <span class="w-9 h-9 rounded-[6px] flex items-center justify-center ${escapeHtml(style.badgeClass)}" style="${escapeHtml(style.badgeStyle)}">
               <i data-lucide="${escapeHtml(cat.icon || 'tag')}" class="w-4 h-4"></i>
             </span>
-            <span class="block w-full min-w-0 text-[13px] font-medium text-slate-700 truncate">${escapeHtml(cat.name)}</span>
+            <span class="w-full min-w-0 text-[13px] leading-tight font-medium text-slate-700 line-clamp-2 break-words">${escapeHtml(cat.name)}</span>
           </button>
         `;
       })
@@ -778,7 +779,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
             data-wallet-id="${escapeHtml(wallet.id)}"
             class="min-w-0 min-h-[44px] h-11 px-3 py-2 rounded-[6px] border flex items-center gap-2 text-left active:scale-95 transition ${
               selected
-                ? 'border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-500/20'
+                ? 'border-emerald-600 bg-emerald-50 ring-1 ring-emerald-600'
                 : 'border-slate-200/80 bg-white hover:border-slate-300'
             }"
           >
@@ -848,7 +849,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
       return;
     }
     laborHoursLabel.innerHTML = `<span class="inline-flex items-start gap-2"><i data-lucide="hourglass" class="w-4 h-4 shrink-0 mt-0.5"></i><span>Tương đương <strong>${escapeHtml(
-      String(result.hours)
+      result.hours.toLocaleString('vi-VN')
     )} giờ</strong> làm việc của bạn</span></span>`;
     laborHoursLabel.classList.remove('hidden');
     refreshLucideIcons();
@@ -864,10 +865,10 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
         const autoTotal = calculateLineItemsTotal(formState.lineItems);
         amountInput.value = autoTotal > 0 ? formatCurrencyVND(autoTotal, false) : '';
         amountInput.className =
-          'w-full min-w-0 pr-12 pl-4 py-3.5 rounded-[6px] bg-slate-100 border border-slate-200 text-2xl font-bold tabular-nums text-slate-600 cursor-not-allowed placeholder:text-slate-300 focus:outline-none transition';
+          'w-full min-w-0 pr-12 pl-4 py-3.5 rounded-[6px] bg-slate-100 border border-slate-200 text-2xl font-bold tabular-nums text-slate-600 cursor-not-allowed placeholder:text-slate-500 focus:outline-none transition';
       } else {
         amountInput.className =
-          'w-full min-w-0 pr-12 pl-4 py-3.5 rounded-[6px] bg-slate-50 border border-slate-200 text-2xl font-bold tabular-nums text-slate-900 placeholder:text-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition';
+          'w-full min-w-0 pr-12 pl-4 py-3.5 rounded-[6px] bg-slate-50 border border-slate-200 text-2xl font-bold tabular-nums text-slate-900 placeholder:text-slate-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600 transition';
       }
     }
 
@@ -905,14 +906,14 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
           'min-w-0 max-w-full min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 active:scale-95 text-[15px] font-semibold text-slate-600 transition';
         itemizedToggleBtn.innerHTML = `
           <i data-lucide="x" class="w-4 h-4"></i>
-          <span class="truncate">Tắt tách món (nhập nhanh)</span>
+          <span class="truncate">Bỏ tách món</span>
         `;
       } else {
         itemizedToggleBtn.className =
-          'min-w-0 max-w-full min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 active:scale-95 text-[15px] font-semibold text-indigo-700 transition';
+          'min-w-0 max-w-full min-h-[44px] h-11 inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 active:scale-95 text-[15px] font-semibold text-emerald-800 transition';
         itemizedToggleBtn.innerHTML = `
           <i data-lucide="list-plus" class="w-4 h-4"></i>
-          <span class="truncate">+ Tách chi tiết từng món / Combo</span>
+          <span class="truncate">Tách từng món</span>
         `;
       }
     }
@@ -970,14 +971,14 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
                   maxlength="100"
                   placeholder="VD: Ức gà / Khóa học A"
                   value="${escapeHtml(item.itemName || '')}"
-                  class="w-full min-w-0 min-h-[44px] h-11 rounded-[6px] border border-slate-200 px-3 py-2 text-base text-slate-900 placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                  class="w-full min-w-0 min-h-[44px] h-11 rounded-[6px] border border-slate-200 px-3 py-2 text-base text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                 />
               </div>
               <button
                 type="button"
                 data-remove-line-item="${idx}"
                 aria-label="Xóa món ${idx + 1}"
-                class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] text-slate-400 hover:text-rose-600 hover:bg-rose-50 active:scale-95 flex items-center justify-center shrink-0 transition"
+                class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] text-slate-500 hover:text-rose-600 hover:bg-rose-50 active:scale-95 flex items-center justify-center shrink-0 transition"
               >
                 <i data-lucide="trash-2" class="w-4 h-4"></i>
               </button>
@@ -996,7 +997,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
                   maxlength="100"
                   placeholder="Chỗ B..."
                   value="${escapeHtml(item.vendorOrNote || '')}"
-                  class="w-full min-w-0 min-h-[44px] h-11 rounded-[6px] border border-slate-200 px-2.5 py-2 text-base text-slate-900 placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                  class="w-full min-w-0 min-h-[44px] h-11 rounded-[6px] border border-slate-200 px-2.5 py-2 text-base text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                 />
               </div>
               <div class="col-span-1 sm:col-span-3 min-w-0">
@@ -1007,7 +1008,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
                   data-item-field="quantity"
                   placeholder="1"
                   value="${escapeHtml(qtyVal)}"
-                  class="w-full min-w-0 min-h-[44px] h-11 rounded-[6px] border border-slate-200 px-2 py-2 text-base font-semibold tabular-nums text-center text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                  class="w-full min-w-0 min-h-[44px] h-11 rounded-[6px] border border-slate-200 px-2 py-2 text-base font-semibold tabular-nums text-center text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                 />
               </div>
               <div class="col-span-1 sm:col-span-5 min-w-0">
@@ -1018,7 +1019,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
                   data-item-field="unitPrice"
                   placeholder="0"
                   value="${escapeHtml(unitPriceVal)}"
-                  class="w-full min-w-0 min-h-[44px] h-11 rounded-[6px] border border-slate-200 px-2.5 py-2 text-base font-semibold tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                  class="w-full min-w-0 min-h-[44px] h-11 rounded-[6px] border border-slate-200 px-2.5 py-2 text-base font-semibold tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                 />
               </div>
             </div>
@@ -1028,7 +1029,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
               <select
                 data-item-field="subCategoryId"
                 aria-label="Danh mục con món ${idx + 1}"
-                class="min-w-0 flex-1 min-h-[44px] h-11 rounded-[6px] border border-slate-200 bg-slate-50 px-2.5 py-2 text-[15px] font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 truncate"
+                class="min-w-0 flex-1 min-h-[44px] h-11 rounded-[6px] border border-slate-200 bg-slate-50 px-2.5 py-2 text-[15px] font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600 truncate"
               >
                 ${subCategories
                   .map(
@@ -1044,7 +1045,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
                 <span class="text-[13px] font-medium text-slate-500 mr-1">Tạm tính:</span>
                 <span
                   data-item-subtotal="${idx}"
-                  class="text-base font-bold text-indigo-700 tabular-nums whitespace-nowrap"
+                  class="text-base font-bold text-emerald-800 tabular-nums whitespace-nowrap"
                 >
                   ${escapeHtml(formatCurrencyVND(subTotal))}
                 </span>
@@ -1071,9 +1072,37 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
     }
   }
 
+  function readFormSnapshot() {
+    return JSON.stringify([
+      formState,
+      amountInput?.value || '',
+      dateInput?.value || '',
+      (noteInput?.value || '').trim(),
+    ]);
+  }
+
+  let pristineSnapshot = '';
+  let isAskingToClose = false;
+
+  /** Đóng theo thao tác người dùng: hỏi lại nếu đã nhập dở. */
+  async function requestClose() {
+    if (closed || isAskingToClose || submitBtn?.disabled) return;
+    if (readFormSnapshot() !== pristineSnapshot && typeof options?.confirm === 'function') {
+      isAskingToClose = true;
+      const discard = await options.confirm(
+        'Bỏ thay đổi?',
+        'Những gì bạn vừa nhập sẽ không được lưu.',
+        'Bỏ thay đổi'
+      );
+      isAskingToClose = false;
+      if (!discard) return;
+    }
+    close();
+  }
+
   function handleKeyDown(event) {
     if (event.key === 'Escape') {
-      close();
+      requestClose();
     }
   }
 
@@ -1082,6 +1111,12 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
 
   modalOverlay.addEventListener('click', (event) => {
     if (event.target === modalOverlay || event.target.closest('[data-action="close-modal"]')) {
+      requestClose();
+    }
+  });
+
+  modalOverlay.querySelector('#tx-delete-btn')?.addEventListener('click', async () => {
+    if (await options.onDelete(editingTx)) {
       close();
     }
   });
@@ -1117,6 +1152,8 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
     const btn = event.target.closest('[data-purpose-id]');
     if (!btn) return;
     handlePurposeSelection(btn.getAttribute('data-purpose-id') || '');
+    // Danh mục phía trên đổi theo mục đích nên đưa người dùng về đó để chọn lại.
+    categoryHeading?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   });
 
   purposeHint?.addEventListener('click', (event) => {
@@ -1375,6 +1412,7 @@ export function openTransactionModal(state = {}, editingTx = null, onSave = null
   renderWalletList();
   updateLaborHoursLabel();
   refreshLucideIcons();
+  pristineSnapshot = readFormSnapshot();
 
   if (amountInput && !isEdit && !formState.isItemized) {
     amountInput.focus();

@@ -4,6 +4,7 @@
  */
 
 import { refreshIcons } from '../ui/components.ui.js';
+import { clearGlances, getGlance } from './os-glance.js';
 import { registerServiceWorker } from '../services/notify.service.js';
 import { parseOsActionFromUrl } from '../rules/notify.rules.js';
 import {
@@ -31,7 +32,6 @@ export const OS_APP_META = {
     key: 'finflow',
     name: 'Thu Chi FinFlow',
     subtitle: 'Tài chính cá nhân',
-    badge: 'Sáng',
     theme: 'light',
     icon: 'wallet',
     bodyBg: 'bg-slate-50',
@@ -42,7 +42,6 @@ export const OS_APP_META = {
     key: 'calendar',
     name: 'Lịch & Bảo Trì',
     subtitle: 'Lịch trình định kỳ',
-    badge: 'Sáng',
     theme: 'light',
     icon: 'calendar-clock',
     bodyBg: 'bg-[#F1F5F9]',
@@ -53,7 +52,6 @@ export const OS_APP_META = {
     key: 'study',
     name: 'Học Tập Reels',
     subtitle: 'Lướt học & Sách',
-    badge: 'Tối',
     theme: 'dark',
     icon: 'sparkles',
     bodyBg: 'bg-[#050505]',
@@ -64,7 +62,6 @@ export const OS_APP_META = {
     key: 'reviews',
     name: 'Sổ Đánh Giá',
     subtitle: 'Chân ái & Né gấp',
-    badge: 'Sáng',
     theme: 'light',
     icon: 'bookmark-check',
     bodyBg: 'bg-[#F1F5F9]',
@@ -99,6 +96,7 @@ let globalListenersBound = false;
 let swMessageListenerBound = false;
 let overlayRendered = false;
 let osUnreadCount = 0;
+let focusBeforeSwitcher = null;
 
 function formatBadgeCount(count) {
   return count > 99 ? '99+' : String(count);
@@ -141,7 +139,7 @@ export function renderOsSwitcherButton(theme = 'light') {
   const themeCls =
     theme === 'dark'
       ? 'bg-zinc-900 border-zinc-700 text-white hover:border-[#CCFF00]'
-      : 'bg-slate-100 border-slate-200 text-slate-800 hover:bg-slate-200';
+      : 'border-transparent text-slate-700 hover:bg-slate-100';
   const ringCls = theme === 'dark' ? 'ring-[#050505]' : 'ring-white';
   const badgeText = osUnreadCount > 0 ? formatBadgeCount(osUnreadCount) : '';
 
@@ -150,13 +148,12 @@ export function renderOsSwitcherButton(theme = 'light') {
       type="button"
       data-os-switcher-open
       class="relative w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] border ${themeCls} inline-flex items-center justify-center whitespace-nowrap shrink-0 active:scale-95 transition-all"
-      title="Chuyển ứng dụng Life OS"
-      aria-label="Mở trình chuyển ứng dụng Life OS"
+      aria-label="Chuyển ứng dụng"
     >
-      <i data-lucide="layout-grid" class="w-4 h-4"></i>
+      <i data-lucide="layout-grid" class="w-5 h-5"></i>
       <span
         data-os-switcher-badge
-        class="${osUnreadCount > 0 ? '' : 'hidden '}absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-[6px] bg-rose-500 text-white text-[13px] font-extrabold leading-none inline-flex items-center justify-center whitespace-nowrap shrink-0 ring-2 ${ringCls} pointer-events-none"
+        class="${osUnreadCount > 0 ? '' : 'hidden '}absolute top-0 right-0 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[11px] font-extrabold leading-none inline-flex items-center justify-center whitespace-nowrap shrink-0 ring-2 ${ringCls} pointer-events-none"
       >${badgeText}</span>
     </button>
   `;
@@ -176,8 +173,7 @@ function buildSwitcherOverlayMarkup() {
             <i data-lucide="layers" class="w-4 h-4"></i>
           </div>
           <div class="min-w-0">
-            <h2 class="text-[15px] font-extrabold tracking-tight text-white truncate">Life OS • Chuyển ứng dụng</h2>
-            <p class="text-[13px] text-slate-400 truncate">Mỗi ứng dụng chạy giao diện độc lập</p>
+            <h2 class="text-[15px] font-extrabold tracking-tight text-white truncate">Chuyển ứng dụng</h2>
           </div>
         </div>
         <button
@@ -201,11 +197,10 @@ function buildSwitcherOverlayMarkup() {
             <div class="w-9 h-9 rounded-[6px] bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
               <i data-lucide="wallet" class="w-5 h-5"></i>
             </div>
-            <span class="px-2 py-0.5 rounded-[6px] bg-emerald-500/15 text-emerald-300 text-[13px] font-bold whitespace-nowrap shrink-0">Sáng</span>
           </div>
           <div class="min-w-0">
             <div class="text-[15px] font-extrabold text-white truncate">Thu Chi FinFlow</div>
-            <div class="text-[13px] text-emerald-400 font-semibold truncate mt-0.5">Tài chính cá nhân</div>
+            <div class="text-[13px] text-emerald-400 font-semibold truncate mt-0.5" data-os-glance="finflow">Tài chính cá nhân</div>
           </div>
         </button>
 
@@ -219,11 +214,10 @@ function buildSwitcherOverlayMarkup() {
             <div class="w-9 h-9 rounded-[6px] bg-indigo-500/20 text-indigo-400 flex items-center justify-center shrink-0">
               <i data-lucide="calendar-clock" class="w-5 h-5"></i>
             </div>
-            <span class="px-2 py-0.5 rounded-[6px] bg-indigo-500/20 text-indigo-300 text-[13px] font-bold whitespace-nowrap shrink-0">Sáng</span>
           </div>
           <div class="min-w-0">
             <div class="text-[15px] font-extrabold text-white truncate">Lịch &amp; Bảo Trì</div>
-            <div class="text-[13px] text-indigo-300 font-semibold truncate mt-0.5">Lịch trình định kỳ</div>
+            <div class="text-[13px] text-indigo-300 font-semibold truncate mt-0.5" data-os-glance="calendar">Lịch trình định kỳ</div>
           </div>
         </button>
 
@@ -237,11 +231,10 @@ function buildSwitcherOverlayMarkup() {
             <div class="w-9 h-9 rounded-[6px] bg-[#CCFF00] text-black flex items-center justify-center shrink-0">
               <i data-lucide="sparkles" class="w-5 h-5"></i>
             </div>
-            <span class="px-2 py-0.5 rounded-[6px] bg-[#CCFF00]/20 text-[#CCFF00] text-[13px] font-extrabold whitespace-nowrap shrink-0">Tối</span>
           </div>
           <div class="min-w-0">
             <div class="text-[15px] font-extrabold text-[#CCFF00] truncate">Học Tập Reels</div>
-            <div class="text-[13px] text-zinc-300 font-semibold truncate mt-0.5">Lướt học &amp; Sách</div>
+            <div class="text-[13px] text-zinc-300 font-semibold truncate mt-0.5" data-os-glance="study">Lướt học &amp; Sách</div>
           </div>
         </button>
 
@@ -255,11 +248,10 @@ function buildSwitcherOverlayMarkup() {
             <div class="w-9 h-9 rounded-[6px] bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">
               <i data-lucide="bookmark-check" class="w-5 h-5"></i>
             </div>
-            <span class="px-2 py-0.5 rounded-[6px] bg-amber-500/20 text-amber-300 text-[13px] font-bold whitespace-nowrap shrink-0">Sáng</span>
           </div>
           <div class="min-w-0">
             <div class="text-[15px] font-extrabold text-white truncate">Sổ Đánh Giá</div>
-            <div class="text-[13px] text-amber-300 font-semibold truncate mt-0.5">Chân ái &amp; Né gấp</div>
+            <div class="text-[13px] text-amber-300 font-semibold truncate mt-0.5" data-os-glance="reviews">Chân ái &amp; Né gấp</div>
           </div>
         </button>
       </div>
@@ -275,7 +267,7 @@ function buildSwitcherOverlayMarkup() {
           </div>
           <div class="text-left min-w-0 flex-1">
             <div class="text-[14px] font-bold text-white truncate">Thông báo</div>
-            <div class="text-[13px] text-slate-400 truncate">In-App, Web Push &amp; Giờ yên lặng</div>
+            <div class="text-[13px] text-slate-400 truncate">Danh sách và cài đặt nhắc nhở</div>
           </div>
         </div>
         <span
@@ -284,8 +276,7 @@ function buildSwitcherOverlayMarkup() {
         >${badgeText}</span>
       </button>
 
-      <div class="pt-2.5 border-t border-slate-800 flex items-center justify-between gap-2 text-[13px] text-slate-400">
-        <span class="truncate">Life OS • 4 ứng dụng độc lập</span>
+      <div class="pt-2.5 border-t border-slate-800 flex items-center justify-end">
         <button
           type="button"
           data-os-open-settings
@@ -446,8 +437,14 @@ export function openOsSwitcher() {
   if (!overlay) return;
   syncActiveCardRing();
   syncOsUnreadBadges(osUnreadCount);
+  overlay.querySelectorAll('[data-os-glance]').forEach((el) => {
+    const key = el.getAttribute('data-os-glance');
+    el.textContent = getGlance(key) || OS_APP_META[key]?.subtitle || '';
+  });
   overlay.classList.remove('hidden');
   refreshIcons(overlay);
+  focusBeforeSwitcher = document.activeElement;
+  document.getElementById(`card-app-${activeApp}`)?.focus({ preventScroll: true });
 }
 
 /**
@@ -455,8 +452,10 @@ export function openOsSwitcher() {
  */
 export function closeOsSwitcher() {
   const overlay = document.getElementById('os-switcher-overlay');
-  if (!overlay) return;
+  if (!overlay || overlay.classList.contains('hidden')) return;
   overlay.classList.add('hidden');
+  if (focusBeforeSwitcher?.isConnected) focusBeforeSwitcher.focus({ preventScroll: true });
+  focusBeforeSwitcher = null;
 }
 
 function resolveSwitchOptions(optionsOrPayload) {
@@ -658,6 +657,7 @@ export function initOsShell(options = {}) {
  */
 export function resetOsShellForAuth() {
   closeOsSwitcher();
+  clearGlances();
   resetNotifyUi();
   syncOsUnreadBadges(0);
   cleanupExternalApp();

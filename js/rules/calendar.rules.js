@@ -337,7 +337,8 @@ export function getEventsForDate(events, targetDateStr) {
  *   mm: string,
  *   ss: string,
  *   formattedCountdown: string,
- *   isOngoing: boolean
+ *   isOngoing: boolean,
+ *   isOverdue: boolean
  * } | null}
  */
 export function getNextUpcomingEvent(events, nowDate = new Date()) {
@@ -368,6 +369,10 @@ export function getNextUpcomingEvent(events, nowDate = new Date()) {
   const targetDt = new Date(now.getFullYear(), now.getMonth(), now.getDate(), startH, startM, 0, 0);
   const diffSec = Math.max(0, Math.floor((targetDt.getTime() - now.getTime()) / 1000));
 
+  const endMins = candidate.endTime ? parseTimeToMinutes(candidate.endTime) : null;
+  // Đã qua giờ mà chưa đánh dấu xong thì không được báo là "đang diễn ra".
+  const isOverdue = startMins < nowMinutes && (endMins === null || endMins <= nowMinutes);
+
   const hh = String(Math.floor(diffSec / 3600)).padStart(2, '0');
   const mm = String(Math.floor((diffSec % 3600) / 60)).padStart(2, '0');
   const ss = String(diffSec % 60).padStart(2, '0');
@@ -379,7 +384,8 @@ export function getNextUpcomingEvent(events, nowDate = new Date()) {
     mm,
     ss,
     formattedCountdown: `${hh}:${mm}:${ss}`,
-    isOngoing: diffSec === 0,
+    isOngoing: diffSec === 0 && !isOverdue,
+    isOverdue,
   };
 }
 
@@ -559,7 +565,7 @@ export function detectSmartGap(events, nowDate = new Date(), minGapMinutes = 25)
     nextEvent: nextUpcoming,
     suggestedCards,
     headline: `Trống ${gapLabel} tới giờ ${nextUpcoming.title}`,
-    subline: `Tranh thủ ôn nhanh ${suggestedCards} thẻ Flashcard?`,
+    subline: `Đủ để ôn ${suggestedCards} thẻ`,
   };
 }
 
@@ -747,3 +753,76 @@ export function buildWeekStripDays(anchorDateStr, selectedDateStr, todayDateStr,
   });
 }
 
+
+/** Khung giờ hiển thị trên "bầu trời" của ngày (phút tính từ 0h). */
+export const DAY_ARC_WINDOW = Object.freeze({ START: 5 * 60, END: 23 * 60 });
+
+/**
+ * Đổi các việc trong ngày thành vị trí trên cung mặt trời (0 = 5h sáng, 1 = 23h).
+ * @param {Array<object>} dayEvents Việc của ngày hôm nay (đã qua getEventsForDate).
+ * @param {Date|string|number} [nowDate=new Date()]
+ * @returns {{
+ *   nowT: number,
+ *   phase: 'dawn' | 'day' | 'dusk' | 'night',
+ *   beads: Array<{ id: string, t: number, done: boolean }>,
+ *   doneCount: number,
+ *   totalCount: number,
+ *   allDone: boolean
+ * }}
+ */
+export function buildDayArc(dayEvents, nowDate = new Date()) {
+  const now = toDateObj(nowDate);
+  const { START, END } = DAY_ARC_WINDOW;
+  const toT = (minutes) => Math.max(0, Math.min(1, (minutes - START) / (END - START)));
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const list = (Array.isArray(dayEvents) ? dayEvents : []).filter(Boolean);
+
+  const beads = [];
+  for (const ev of list) {
+    const minutes = parseTimeToMinutes(ev.startTime);
+    if (minutes === null) continue;
+    beads.push({ id: String(ev.id ?? ''), t: toT(minutes), done: Boolean(ev.isCompleted) });
+  }
+
+  const hour = now.getHours();
+  const phase = hour < 5 || hour >= 19 ? 'night' : hour < 9 ? 'dawn' : hour < 16 ? 'day' : 'dusk';
+  const doneCount = list.filter((ev) => ev.isCompleted).length;
+
+  return {
+    nowT: toT(nowMinutes),
+    phase,
+    beads,
+    doneCount,
+    totalCount: list.length,
+    allDone: list.length > 0 && doneCount === list.length,
+  };
+}
+
+/**
+ * So sánh 7 ngày gần nhất (tính cả hôm nay) với 7 ngày liền trước.
+ * @param {Array<object>} pulses
+ * @param {{ completedCount?: number, level?: number }} today Số liệu sống của hôm nay.
+ * @param {string} todayDateStr
+ * @returns {{ doneCount: number, previousDoneCount: number, activeDays: number }}
+ */
+export function summarizeRecentWeek(pulses, today, todayDateStr) {
+  const byDate = new Map();
+  for (const p of Array.isArray(pulses) ? pulses : []) {
+    if (p?.pulseDate) byDate.set(formatLocalDateISO(p.pulseDate), p);
+  }
+  let doneCount = Math.max(0, Number(today?.completedCount) || 0);
+  let activeDays = Number(today?.level) >= 1 ? 1 : 0;
+  let previousDoneCount = 0;
+  for (let offset = 1; offset < 14; offset += 1) {
+    const row = byDate.get(addDaysISO(todayDateStr, -offset));
+    if (!row) continue;
+    const done = Math.max(0, Number(row.completedEventsCount) || 0);
+    if (offset < 7) {
+      doneCount += done;
+      if (Number(row.heatmapLevel) >= 1 || row.pulseLevel) activeDays += 1;
+    } else {
+      previousDoneCount += done;
+    }
+  }
+  return { doneCount, previousDoneCount, activeDays };
+}

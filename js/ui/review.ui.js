@@ -1,11 +1,13 @@
 /**
  * Sổ Đánh Giá — Independent Life OS App (V2 Interactive FX).
- * Full-viewport UI with OS Switcher, Command Hero, FinFlow expense item sync,
- * domain/verdict filtering, Bottom Sheet Add/Edit, +1 use counter, and Slot-Machine Roulette.
+ * "Có nên mua không?" (tra cứu ra câu trả lời ngay), chồng thẻ món vừa mua bên FinFlow để vuốt chấm,
+ * món dùng lại nhiều nhất, lọc theo loại/kết luận, form thêm/sửa/xóa và vòng quay "Chọn giúp".
  */
 
 import { renderOsSwitcherButton } from '../core/os-shell.js';
+import { setGlance } from '../core/os-glance.js';
 import { escapeHtml, refreshIcons } from './components.ui.js';
+import { bindSwipeCards, flySwipeCard, hapticTap } from './swipe.ui.js';
 import {
   REVIEW_DOMAINS,
   REVIEW_VERDICTS,
@@ -14,7 +16,9 @@ import {
   computeReviewStats,
   filterPersonalReviews,
   extractUnreviewedFinFlowItems,
+  findPurchaseAnswer,
   getRoulettePool,
+  rankFavoriteReviews,
 } from '../rules/review.rules.js';
 
 const DOMAIN_PILLS = [
@@ -67,6 +71,8 @@ export function mountReviewApp(container, ctx = {}) {
   let editingReviewId = null;
   let isSavingForm = false;
   let isSpinning = false;
+  let rouletteDomain = 'all';
+  const skippedItemIds = [];
 
   const inFlightQuickIds = new Set();
   const inFlightUseIds = new Set();
@@ -215,15 +221,12 @@ export function mountReviewApp(container, ctx = {}) {
     <div class="app-container flex flex-col h-[100dvh] w-full max-w-md mx-auto overflow-hidden relative bg-[#F1F5F9] text-slate-900 md:border-x md:border-slate-200/80 md:shadow-sm">
       <!-- Top Header (z-30) -->
       <header class="shrink-0 z-30 w-full pt-[env(safe-area-inset-top)] bg-white/95 backdrop-blur-md border-b border-slate-200">
-        <div class="w-full px-4 h-14 flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2.5 min-w-0 flex-1">
+        <div class="w-full pl-2 pr-3 h-14 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1 min-w-0 flex-1">
             ${renderOsSwitcherButton('light')}
-            <div class="w-9 h-9 rounded-[6px] bg-slate-900 text-rose-400 flex items-center justify-center shrink-0">
-              <i data-lucide="bookmark-check" class="w-4 h-4"></i>
-            </div>
             <div class="min-w-0 flex-1">
               <h1 class="text-[16px] font-extrabold tracking-tight text-slate-900 truncate leading-tight">Sổ Đánh Giá</h1>
-              <span id="review-header-xp" class="text-[13px] font-bold text-emerald-600 font-mono-num truncate block leading-tight">0 XP</span>
+              <span id="review-header-xp" class="text-[13px] font-bold text-emerald-700 font-mono-num truncate block leading-tight">0 XP</span>
             </div>
           </div>
 
@@ -231,15 +234,15 @@ export function mountReviewApp(container, ctx = {}) {
             <button
               type="button"
               data-review-action="open-roulette"
-              class="h-9 px-3 rounded-[6px] bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-[13px] font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-95 transition-transform"
+              class="h-11 px-3 rounded-[6px] bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-[13px] font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-95 transition-transform"
             >
-              <i data-lucide="dices" class="w-4 h-4 shrink-0"></i>
+              <i data-lucide="dices" class="w-4 h-4 shrink-0 max-[359px]:hidden"></i>
               <span>Chọn giúp</span>
             </button>
             <button
               type="button"
               data-review-action="open-add"
-              class="w-9 h-9 rounded-[6px] bg-slate-900 hover:bg-slate-800 text-white inline-flex items-center justify-center whitespace-nowrap shrink-0 active:scale-95 transition-transform"
+              class="w-11 h-11 rounded-[6px] bg-slate-900 hover:bg-slate-800 text-white inline-flex items-center justify-center whitespace-nowrap shrink-0 active:scale-95 transition-transform"
               aria-label="Thêm đánh giá mới"
               title="Thêm đánh giá"
             >
@@ -251,74 +254,44 @@ export function mountReviewApp(container, ctx = {}) {
 
       <!-- Scrollable Workspace -->
       <main class="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden px-4 pt-4 pb-[max(2.5rem,env(safe-area-inset-bottom))] space-y-5">
-        <!-- 1. Command Hero -->
-        <section class="relative overflow-hidden bg-slate-900 text-white rounded-[6px] p-4 shadow-lg border border-slate-800 space-y-3.5">
-          <div class="absolute -top-12 -right-12 w-36 h-36 bg-emerald-500/15 blur-2xl rounded-full pointer-events-none"></div>
-
-          <div class="relative z-10">
-            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5 pointer-events-none"></i>
+        <!-- 1. Tra trước khi mua -->
+        <section class="rounded-[6px] bg-slate-900 p-4 text-white shadow-lg space-y-3">
+          <label for="review-search-input" class="block text-[22px] font-extrabold leading-tight">Có nên mua không?</label>
+          <div class="relative">
+            <i data-lucide="search" class="w-5 h-5 text-slate-500 absolute left-3.5 top-3.5 pointer-events-none"></i>
             <input
               id="review-search-input"
-              type="text"
-              placeholder="Tra nhanh món, sản phẩm, nơi mua..."
-              class="w-full h-11 pl-10 pr-10 rounded-[6px] bg-slate-800 border border-slate-700 text-white placeholder-slate-400 text-base focus:outline-none focus:border-emerald-400"
+              type="search"
+              enterkeyhint="search"
+              autocomplete="off"
+              placeholder="Tên món, nơi bán"
+              class="w-full h-12 pl-11 pr-12 rounded-[6px] bg-white text-slate-900 placeholder-slate-500 text-base focus:outline-none focus:ring-2 focus:ring-emerald-400 [&::-webkit-search-cancel-button]:hidden"
             />
             <button
               id="review-search-clear"
               type="button"
               data-review-action="clear-search"
-              class="hidden absolute right-1.5 top-1.5 w-8 h-8 rounded-[6px] text-slate-400 hover:text-white hover:bg-slate-700 inline-flex items-center justify-center transition-colors"
+              class="hidden absolute right-0.5 top-0.5 w-11 h-11 rounded-[6px] text-slate-600 inline-flex items-center justify-center"
               aria-label="Xóa từ khóa tìm kiếm"
             >
-              <i data-lucide="x" class="w-4 h-4"></i>
+              <i data-lucide="x" class="w-5 h-5"></i>
             </button>
           </div>
-
-          <div class="relative z-10 grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              id="review-card-repeat"
-              data-review-verdict-filter="repeat"
-              class="p-3 rounded-[6px] bg-emerald-500/15 border border-emerald-500/40 text-left flex items-center justify-between gap-2 transition-all active:scale-[0.98]"
-            >
-              <div class="min-w-0">
-                <p class="text-[13px] font-bold text-emerald-300 uppercase tracking-wider truncate">Chân ái</p>
-                <p id="review-stat-repeat" class="font-mono-num text-2xl font-extrabold text-white leading-tight mt-0.5">0</p>
-              </div>
-              <div class="w-9 h-9 rounded-[6px] bg-emerald-500 text-slate-950 flex items-center justify-center shrink-0">
-                <i data-lucide="thumbs-up" class="w-5 h-5"></i>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              id="review-card-avoid"
-              data-review-verdict-filter="avoid"
-              class="p-3 rounded-[6px] bg-rose-500/15 border border-rose-500/40 text-left flex items-center justify-between gap-2 transition-all active:scale-[0.98]"
-            >
-              <div class="min-w-0">
-                <p class="text-[13px] font-bold text-rose-300 uppercase tracking-wider truncate">Né gấp</p>
-                <p id="review-stat-avoid" class="font-mono-num text-2xl font-extrabold text-white leading-tight mt-0.5">0</p>
-              </div>
-              <div class="w-9 h-9 rounded-[6px] bg-rose-500 text-white flex items-center justify-center shrink-0">
-                <i data-lucide="ban" class="w-5 h-5"></i>
-              </div>
-            </button>
-          </div>
+          <div id="review-answer" class="hidden" aria-live="polite"></div>
+          <div id="review-balance"></div>
         </section>
 
-        <!-- 2. Đồng bộ từ Thu Chi FinFlow -->
-        <section id="review-finflow-section" class="hidden space-y-2.5">
+        <!-- 2. Món vừa mua chờ chấm: vuốt trái/phải -->
+        <section id="review-finflow-section" class="hidden space-y-3">
           <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5 min-w-0">
-              <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse shrink-0"></span>
-              <h2 class="text-[13px] font-extrabold text-slate-700 uppercase tracking-wider truncate">Món vừa mua ở Thu Chi</h2>
-            </div>
-            <span id="review-unreviewed-count" class="text-[13px] font-bold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-[6px] whitespace-nowrap shrink-0">0 chờ chấm</span>
+            <h2 class="text-[17px] font-bold text-slate-900 truncate">Vừa mua, có đáng không?</h2>
+            <span id="review-unreviewed-count" class="text-[13px] font-semibold text-slate-600 whitespace-nowrap shrink-0 tabular-nums"></span>
           </div>
-
-          <div id="review-unreviewed-strip" class="flex gap-2.5 overflow-x-auto no-scrollbar pb-1"></div>
+          <div id="review-unreviewed-strip"></div>
         </section>
+
+        <!-- Dùng lại nhiều nhất -->
+        <section id="review-favorites" class="hidden space-y-2.5"></section>
 
         <!-- 3. Bộ lọc lĩnh vực -->
         <div id="review-domain-pills" class="flex items-center gap-2 overflow-x-auto no-scrollbar" role="tablist" aria-label="Lọc phân loại đánh giá">
@@ -327,7 +300,7 @@ export function mountReviewApp(container, ctx = {}) {
               <button
                 type="button"
                 data-review-domain-filter="${pill.key}"
-                class="h-9 px-3.5 rounded-[6px] text-[13px] font-bold whitespace-nowrap shrink-0 transition-colors"
+                class="h-11 px-3.5 rounded-[6px] text-[13px] font-bold whitespace-nowrap shrink-0 transition-colors"
               >
                 ${pill.label}
               </button>
@@ -337,13 +310,13 @@ export function mountReviewApp(container, ctx = {}) {
 
         <!-- 4. Danh sách đánh giá -->
         <section class="space-y-3">
-          <div class="flex items-center justify-between gap-2">
-            <h2 id="review-list-heading" class="text-[14px] font-extrabold text-slate-800 uppercase tracking-wider truncate">Kết quả ghi nhận (0)</h2>
+          <div class="flex min-h-[44px] items-center justify-between gap-2">
+            <h2 id="review-list-heading" class="text-[17px] font-bold text-slate-900 truncate">Tất cả đánh giá</h2>
             <button
               id="review-clear-filters"
               type="button"
               data-review-action="clear-all-filters"
-              class="hidden text-[13px] font-bold text-indigo-600 hover:text-indigo-700 whitespace-nowrap shrink-0"
+              class="hidden min-h-[44px] px-2 -mr-2 text-[13px] font-bold text-indigo-700 whitespace-nowrap shrink-0"
             >
               Bỏ lọc
             </button>
@@ -367,7 +340,7 @@ export function mountReviewApp(container, ctx = {}) {
             <button
               type="button"
               data-review-action="close-form-modal"
-              class="w-10 h-10 rounded-[6px] text-slate-500 hover:bg-slate-100 inline-flex items-center justify-center shrink-0"
+              class="w-11 h-11 rounded-[6px] text-slate-500 hover:bg-slate-100 inline-flex items-center justify-center shrink-0"
               aria-label="Đóng biểu mẫu"
             >
               <i data-lucide="x" class="w-5 h-5"></i>
@@ -376,7 +349,7 @@ export function mountReviewApp(container, ctx = {}) {
 
           <form id="review-form" class="space-y-3.5">
             <div>
-              <label class="block text-[13px] font-bold text-slate-700 mb-1.5">Quyết định của bạn *</label>
+              <label class="block text-[13px] font-bold text-slate-700 mb-1.5">Bạn thấy sao?</label>
               <div class="grid grid-cols-3 gap-2">
                 <button type="button" data-review-pick-verdict="repeat" class="h-11 rounded-[6px] text-[13px] font-extrabold whitespace-nowrap shrink-0 transition-colors">
                   ✓ Chân ái
@@ -391,7 +364,7 @@ export function mountReviewApp(container, ctx = {}) {
             </div>
 
             <div>
-              <label for="review-inp-name" class="block text-[13px] font-bold text-slate-700 mb-1">Tên món ăn / Sản phẩm / Địa điểm *</label>
+              <label for="review-inp-name" class="block text-[13px] font-bold text-slate-700 mb-1">Tên món, sản phẩm hoặc nơi chốn</label>
               <input
                 id="review-inp-name"
                 type="text"
@@ -440,31 +413,29 @@ export function mountReviewApp(container, ctx = {}) {
             </div>
 
             <div>
-              <label for="review-inp-note" class="block text-[13px] font-bold text-slate-700 mb-1">Lý do cốt lõi (Ưu / Nhược điểm) *</label>
+              <label for="review-inp-note" class="block text-[13px] font-bold text-slate-700 mb-1">Vì sao?</label>
               <textarea
                 id="review-inp-note"
                 rows="3"
                 required
                 maxlength="1000"
-                placeholder="Ghi ngắn gọn để lần sau đọc là nhớ ngay..."
+                placeholder="Một câu để lần sau đọc là nhớ ngay"
                 class="w-full p-3 rounded-[6px] border border-slate-300 text-base focus:outline-none focus:border-slate-900"
               ></textarea>
             </div>
 
             <div class="flex gap-2 pt-1">
               <button
+                id="review-form-delete"
                 type="button"
-                data-review-action="close-form-modal"
-                class="flex-1 h-11 rounded-[6px] border border-slate-300 text-[15px] font-bold text-slate-700 whitespace-nowrap"
-              >
-                Hủy
-              </button>
+                class="hidden h-12 px-4 shrink-0 rounded-[6px] bg-rose-50 text-rose-700 text-[15px] font-bold items-center gap-2"
+              ><i data-lucide="trash-2" class="w-5 h-5"></i>Xóa</button>
               <button
                 id="review-submit-btn"
                 type="submit"
-                class="flex-1 h-11 rounded-[6px] bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-[15px] font-extrabold whitespace-nowrap transition-opacity"
+                class="flex-1 h-12 rounded-[6px] bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-[15px] font-extrabold whitespace-nowrap transition-opacity"
               >
-                Đóng dấu & Lưu
+                Đóng dấu
               </button>
             </div>
           </form>
@@ -477,36 +448,35 @@ export function mountReviewApp(container, ctx = {}) {
         class="hidden fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-[2px] flex items-center justify-center p-4"
         role="dialog"
         aria-modal="true"
-        aria-label="Vòng quay Chân Ái"
+        aria-label="Chọn giúp từ các món Chân ái"
       >
-        <div class="animate-sheet w-full max-w-sm bg-slate-900 text-white border border-slate-700 rounded-[6px] p-5 text-center space-y-4 shadow-2xl">
-          <div class="w-12 h-12 rounded-[6px] bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto">
-            <i data-lucide="dices" class="w-6 h-6"></i>
-          </div>
+        <div class="animate-sheet w-full max-w-sm bg-slate-900 text-white border border-slate-700 rounded-[6px] p-4 text-center space-y-4 shadow-2xl">
+          <h2 class="text-[22px] font-extrabold">Hôm nay chọn gì?</h2>
+          <div id="review-rl-domains" class="flex justify-center gap-2"></div>
 
-          <div class="space-y-1.5">
-            <p class="text-[13px] font-bold uppercase tracking-widest text-emerald-400">Vòng quay Chân Ái</p>
-            <div class="p-3 rounded-[6px] bg-slate-950 border border-slate-800 min-h-[64px] flex items-center justify-center">
-              <h3 id="review-rl-name" class="text-xl font-extrabold text-white transition-all">Sẵn sàng quay</h3>
-            </div>
-            <p id="review-rl-meta" class="text-[13px] text-slate-400 min-h-[20px]"></p>
+          <div class="relative h-[168px] overflow-hidden rounded-[6px] bg-slate-950">
+            <div class="absolute inset-x-0 top-1/2 h-14 -translate-y-1/2 border-y-2 border-emerald-400 bg-emerald-400/10"></div>
+            <div class="reel-window absolute inset-0"><ul id="review-rl-reel" class="absolute inset-x-0 top-[56px]"></ul></div>
           </div>
-
-          <p id="review-rl-note" class="p-3 rounded-[6px] bg-white/5 border border-white/10 text-[13px] text-slate-200 min-h-[54px] flex items-center justify-center"></p>
+          <p id="review-rl-name" class="sr-only" aria-live="assertive"></p>
+          <div class="min-h-[64px] space-y-1">
+            <p id="review-rl-meta" class="text-[15px] font-semibold text-emerald-300"></p>
+            <p id="review-rl-note" class="text-[13px] leading-relaxed text-slate-300 line-clamp-2"></p>
+          </div>
 
           <div class="flex gap-2 pt-1">
             <button
               id="review-btn-spin-again"
               type="button"
               data-review-action="spin-roulette"
-              class="flex-1 h-11 rounded-[6px] bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-[14px] font-extrabold whitespace-nowrap shrink-0 active:scale-95 transition-all"
+              class="flex-1 h-12 rounded-[6px] bg-emerald-500 disabled:opacity-60 text-slate-950 text-[15px] font-extrabold whitespace-nowrap active:scale-95 transition"
             >
               Quay lại
             </button>
             <button
               type="button"
               data-review-action="close-roulette"
-              class="h-11 px-4 rounded-[6px] bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[14px] font-bold whitespace-nowrap shrink-0"
+              class="h-12 px-5 rounded-[6px] bg-slate-800 text-white text-[15px] font-bold whitespace-nowrap shrink-0"
             >
               Đóng
             </button>
@@ -519,10 +489,12 @@ export function mountReviewApp(container, ctx = {}) {
   const elHeaderXp = container.querySelector('#review-header-xp');
   const elSearchInput = container.querySelector('#review-search-input');
   const elSearchClear = container.querySelector('#review-search-clear');
-  const elCardRepeat = container.querySelector('#review-card-repeat');
-  const elCardAvoid = container.querySelector('#review-card-avoid');
-  const elStatRepeat = container.querySelector('#review-stat-repeat');
-  const elStatAvoid = container.querySelector('#review-stat-avoid');
+  const elAnswer = container.querySelector('#review-answer');
+  const elBalance = container.querySelector('#review-balance');
+  const elFavorites = container.querySelector('#review-favorites');
+  const elFormDelete = container.querySelector('#review-form-delete');
+  const elRlReel = container.querySelector('#review-rl-reel');
+  const elRlDomains = container.querySelector('#review-rl-domains');
   const elFinflowSection = container.querySelector('#review-finflow-section');
   const elUnreviewedCount = container.querySelector('#review-unreviewed-count');
   const elUnreviewedStrip = container.querySelector('#review-unreviewed-strip');
@@ -554,7 +526,7 @@ export function mountReviewApp(container, ctx = {}) {
           'h-11 rounded-[6px] bg-slate-100 text-slate-600 border border-slate-200 text-[13px] font-bold whitespace-nowrap shrink-0 transition-colors';
       } else if (val === REVIEW_VERDICTS.REPEAT) {
         btn.className =
-          'h-11 rounded-[6px] bg-emerald-600 text-white text-[13px] font-extrabold whitespace-nowrap shrink-0 transition-colors';
+          'h-11 rounded-[6px] bg-emerald-700 text-white text-[13px] font-extrabold whitespace-nowrap shrink-0 transition-colors';
       } else if (val === REVIEW_VERDICTS.AVOID) {
         btn.className =
           'h-11 rounded-[6px] bg-rose-600 text-white text-[13px] font-extrabold whitespace-nowrap shrink-0 transition-colors';
@@ -568,31 +540,111 @@ export function mountReviewApp(container, ctx = {}) {
   function renderStats(reviews) {
     const stats = computeReviewStats(reviews);
     if (elHeaderXp) elHeaderXp.textContent = `${stats.xp} XP`;
-    if (elStatRepeat) elStatRepeat.textContent = String(stats.repeatCount);
-    if (elStatAvoid) elStatAvoid.textContent = String(stats.avoidCount);
 
-    if (elCardRepeat) {
-      elCardRepeat.className =
-        verdictFilter === REVIEW_VERDICTS.REPEAT
-          ? 'p-3 rounded-[6px] bg-emerald-500/30 border-2 border-emerald-400 text-left flex items-center justify-between gap-2 transition-all active:scale-[0.98]'
-          : 'p-3 rounded-[6px] bg-emerald-500/15 border border-emerald-500/40 text-left flex items-center justify-between gap-2 transition-all active:scale-[0.98]';
+    const { answer } = renderAnswer(reviews);
+    if (!elBalance) return;
+    elBalance.classList.toggle('hidden', Boolean(answer));
+    if (stats.total === 0) {
+      elBalance.innerHTML = '<p class="text-[13px] leading-relaxed text-slate-300">Chấm vài món bạn từng mua, lần sau chỉ cần gõ tên là biết nên mua lại hay né.</p>';
+      return;
     }
+    const segments = [
+      [REVIEW_VERDICTS.REPEAT, 'Chân ái', stats.repeatCount, 'bg-emerald-400'],
+      [REVIEW_VERDICTS.NEUTRAL, 'Tạm ổn', stats.neutralCount, 'bg-slate-400'],
+      [REVIEW_VERDICTS.AVOID, 'Né gấp', stats.avoidCount, 'bg-rose-400'],
+    ];
+    elBalance.innerHTML = `
+      <div class="flex h-2.5 gap-0.5 overflow-hidden rounded-full" aria-hidden="true">
+        ${segments
+          .filter((s) => s[2] > 0)
+          .map((s) => `<span class="${s[3]}" style="flex:${s[2]}"></span>`)
+          .join('')}
+      </div>
+      <div class="mt-2.5 grid grid-cols-3 gap-2">
+        ${segments
+          .map(([key, label, count, dot]) => {
+            const isOn = verdictFilter === key;
+            return `
+              <button type="button" data-review-verdict-filter="${key}" aria-pressed="${isOn}" class="min-h-[60px] rounded-[6px] border px-3 py-2 text-left active:scale-95 transition ${
+                isOn ? 'border-white bg-white/15' : 'border-slate-700 bg-slate-800'
+              }">
+                <span class="block font-display text-[22px] font-bold leading-none tabular-nums">${count}</span>
+                <span class="mt-1 flex items-center gap-1.5 text-[13px] text-slate-200 whitespace-nowrap"><span class="h-2 w-2 rounded-full ${dot}"></span>${label}</span>
+              </button>`;
+          })
+          .join('')}
+      </div>
+    `;
+  }
 
-    if (elCardAvoid) {
-      elCardAvoid.className =
-        verdictFilter === REVIEW_VERDICTS.AVOID
-          ? 'p-3 rounded-[6px] bg-rose-500/30 border-2 border-rose-400 text-left flex items-center justify-between gap-2 transition-all active:scale-[0.98]'
-          : 'p-3 rounded-[6px] bg-rose-500/15 border border-rose-500/40 text-left flex items-center justify-between gap-2 transition-all active:scale-[0.98]';
+  /** Trả lời "có nên mua không" bằng chính đánh giá cũ của người dùng. */
+  function renderAnswer(reviews) {
+    const answer = findPurchaseAnswer(reviews, searchQuery);
+    if (!elAnswer) return { answer };
+    elAnswer.classList.toggle('hidden', !answer);
+    if (!answer) {
+      elAnswer.innerHTML = '';
+      return { answer };
     }
+    const { review, verdict, matchedBy, otherCount } = answer;
+    const look = {
+      [REVIEW_VERDICTS.REPEAT]: ['Nên mua lại', 'bg-emerald-700', 'thumbs-up'],
+      [REVIEW_VERDICTS.NEUTRAL]: ['Tạm ổn, cân nhắc', 'bg-slate-700', 'scale'],
+      [REVIEW_VERDICTS.AVOID]: ['Đừng mua', 'bg-rose-700', 'ban'],
+    }[verdict];
+    const price = formatReviewPrice(review.price);
+    elAnswer.innerHTML = `
+      <button type="button" data-review-edit="${escapeHtml(review.id)}" class="animate-card w-full rounded-[6px] ${look[1]} p-4 text-left text-white">
+        <span class="flex items-center gap-2.5 text-[22px] font-extrabold leading-tight"><i data-lucide="${look[2]}" class="w-6 h-6 shrink-0"></i>${
+          matchedBy === 'vendor' ? 'Từng mua ở đây' : look[0]
+        }</span>
+        <span class="mt-2 block text-[15px] font-bold break-words">${escapeHtml(review.itemName)}${matchedBy === 'vendor' ? `: ${look[0].toLowerCase()}` : ''}</span>
+        ${review.prosConsNote ? `<span class="mt-0.5 block text-[15px] leading-snug break-words line-clamp-3">${escapeHtml(review.prosConsNote)}</span>` : ''}
+        <span class="mt-2 block text-[13px]">${escapeHtml([review.vendorOrLocation, price].filter(Boolean).join(' · '))}${
+          otherCount > 0 ? ` · còn ${otherCount} đánh giá khác bên dưới` : ''
+        }</span>
+      </button>
+    `;
+    refreshIcons(elAnswer);
+    return { answer };
+  }
+
+  function renderFavorites(reviews) {
+    if (!elFavorites) return;
+    const hasFilter = verdictFilter !== 'all' || domainFilter !== 'all' || searchQuery.trim().length > 0;
+    const favorites = hasFilter ? [] : rankFavoriteReviews(reviews, 6);
+    elFavorites.classList.toggle('hidden', favorites.length < 2);
+    if (favorites.length < 2) {
+      elFavorites.innerHTML = '';
+      return;
+    }
+    elFavorites.innerHTML = `
+      <h2 class="text-[17px] font-bold text-slate-900">Dùng lại nhiều nhất</h2>
+      <div class="-mx-4 flex gap-3 overflow-x-auto no-scrollbar px-4 pb-1">
+        ${favorites
+          .map(
+            (r, idx) => `
+              <button type="button" data-review-edit="${escapeHtml(r.id)}" class="w-[148px] shrink-0 rounded-[6px] p-3.5 text-left shadow-sm active:scale-[0.98] transition ${
+                idx === 0 ? 'bg-emerald-800 text-white' : 'border border-slate-200 bg-white text-slate-900'
+              }">
+                <span class="block font-display text-[32px] font-bold leading-none tabular-nums">${Number(r.usesCount)}<span class="ml-1 font-sans text-[13px] font-semibold">lần</span></span>
+                <span class="mt-3 block min-h-[40px] text-[15px] font-bold leading-snug line-clamp-2 break-words">${escapeHtml(r.itemName)}</span>
+                <span class="mt-1 block truncate text-[13px] ${idx === 0 ? 'text-emerald-50' : 'text-slate-600'}">${escapeHtml(r.vendorOrLocation || getDomainLabel(r.domain))}</span>
+              </button>`
+          )
+          .join('')}
+      </div>
+    `;
   }
 
   function renderDomainPills() {
+    container.querySelector('#review-domain-pills')?.classList.toggle('hidden', getSnapshot().reviews.length === 0);
     container.querySelectorAll('[data-review-domain-filter]').forEach((btn) => {
       const key = btn.getAttribute('data-review-domain-filter');
       const isActive = key === domainFilter;
       btn.className = isActive
-        ? 'h-9 px-3.5 rounded-[6px] bg-slate-900 text-white text-[13px] font-bold whitespace-nowrap shrink-0 transition-colors'
-        : 'h-9 px-3.5 rounded-[6px] bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors';
+        ? 'h-11 px-3.5 rounded-[6px] bg-slate-900 text-white text-[13px] font-bold whitespace-nowrap shrink-0 transition-colors'
+        : 'h-11 px-3.5 rounded-[6px] bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors';
     });
   }
 
@@ -601,68 +653,78 @@ export function mountReviewApp(container, ctx = {}) {
     return extractUnreviewedFinFlowItems(transactions, reviews, categories, 20);
   }
 
+  function getDeckItems() {
+    const items = getCurrentUnreviewedItems();
+    const rank = (item) => skippedItemIds.lastIndexOf(item.id);
+    return [...items].sort((a, b) => rank(a) - rank(b));
+  }
+
   function renderUnreviewedStrip() {
     if (!elFinflowSection || !elUnreviewedStrip || !elUnreviewedCount) return;
-    const unreviewed = getCurrentUnreviewedItems();
-    if (!unreviewed.length) {
-      elFinflowSection.classList.add('hidden');
+    const items = getDeckItems();
+    // Đang tra cứu thì nhường chỗ cho kết quả.
+    const isHidden = items.length === 0 || searchQuery.trim().length > 0;
+    elFinflowSection.classList.toggle('hidden', isHidden);
+    if (isHidden) {
       elUnreviewedStrip.innerHTML = '';
       return;
     }
+    elUnreviewedCount.textContent = `còn ${items.length} món`;
 
-    elFinflowSection.classList.remove('hidden');
-    elUnreviewedCount.textContent = `${unreviewed.length} chờ chấm`;
-
-    elUnreviewedStrip.innerHTML = unreviewed
-      .map((item) => {
-        const safeId = escapeHtml(item.id);
-        const safeName = escapeHtml(item.itemName);
-        const safeVendor = escapeHtml(item.vendorOrLocation || 'Chưa ghi nơi mua');
-        const priceText = escapeHtml(formatReviewPrice(item.price) || '—');
-        const disabled = inFlightQuickIds.has(item.id);
-
-        return `
-          <div class="w-64 shrink-0 p-3 rounded-[6px] bg-white border border-amber-200 shadow-sm space-y-2.5">
-            <button
-              type="button"
-              data-review-finflow-open="${safeId}"
-              class="w-full text-left space-y-0.5 hover:opacity-80 transition-opacity"
-            >
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-[14px] font-bold text-slate-900 truncate">${safeName}</span>
-                <span class="font-mono-num text-[13px] font-bold text-slate-700 whitespace-nowrap shrink-0">${priceText}</span>
-              </div>
-              <p class="text-[13px] text-slate-500 truncate">${safeVendor}</p>
-            </button>
-            <div class="grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                data-review-quick-stamp="${safeId}"
-                data-review-quick-verdict="repeat"
-                ${disabled ? 'disabled' : ''}
-                class="h-9 rounded-[6px] bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white disabled:opacity-50 text-[13px] font-extrabold whitespace-nowrap shrink-0 transition-colors active:scale-95"
-              >
-                ✓ Chân ái
-              </button>
-              <button
-                type="button"
-                data-review-quick-stamp="${safeId}"
-                data-review-quick-verdict="avoid"
-                ${disabled ? 'disabled' : ''}
-                class="h-9 rounded-[6px] bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white disabled:opacity-50 text-[13px] font-extrabold whitespace-nowrap shrink-0 transition-colors active:scale-95"
-              >
-                ✕ Né gấp
-              </button>
-            </div>
-          </div>
-        `;
-      })
+    const top = items[0];
+    const safeId = escapeHtml(top.id);
+    const disabled = inFlightQuickIds.size > 0 ? 'disabled' : '';
+    const peeks = items
+      .slice(1, 3)
+      .map(
+        (item, i) =>
+          `<div class="absolute inset-x-0 bottom-0 top-0 rounded-[6px] border border-slate-200 bg-white shadow-sm" style="transform:translateY(${(i + 1) * 8}px) scale(${1 - (i + 1) * 0.04});z-index:${2 - i}" aria-hidden="true">${
+            i === 0
+              ? `<div class="p-4"><p class="text-[13px] text-slate-600">${escapeHtml(getDomainLabel(item.domain))}</p><p class="mt-1 text-[22px] font-extrabold leading-snug text-slate-900 line-clamp-2 break-words">${escapeHtml(item.itemName)}</p></div>`
+              : ''
+          }</div>`
+      )
       .join('');
+
+    elUnreviewedStrip.innerHTML = `
+      <div class="relative mb-5">
+        ${peeks}
+        <div data-review-deck-card="${safeId}" class="swipe-card relative z-10 flex min-h-[172px] cursor-grab flex-col justify-between rounded-[6px] border border-slate-200 bg-white p-4 shadow-md">
+          <span class="swipe-stamp swipe-stamp-right !top-auto bottom-4 bg-white text-emerald-700" aria-hidden="true">CHÂN ÁI</span>
+          <span class="swipe-stamp swipe-stamp-left !top-auto bottom-4 bg-white text-rose-700" aria-hidden="true">NÉ GẤP</span>
+          <div>
+            <p class="text-[13px] text-slate-600">${escapeHtml(getDomainLabel(top.domain))}</p>
+            <p class="mt-1 text-[22px] font-extrabold leading-snug text-slate-900 line-clamp-2 break-words">${escapeHtml(top.itemName)}</p>
+            <p class="mt-1 text-[15px] text-slate-700"><span class="font-bold tabular-nums">${escapeHtml(formatReviewPrice(top.price) || 'Chưa rõ giá')}</span>${
+              top.vendorOrLocation ? ` · ${escapeHtml(top.vendorOrLocation)}` : ''
+            }</p>
+          </div>
+          <div class="mt-3 flex items-center justify-between text-[13px] font-semibold">
+            <button type="button" data-review-finflow-open="${safeId}" class="min-h-[44px] -ml-2 px-2 text-indigo-700">Viết lý do</button>
+            ${items.length > 1 ? `<button type="button" data-review-skip="${safeId}" class="min-h-[44px] -mr-2 px-2 text-slate-600">Để sau</button>` : ''}
+          </div>
+        </div>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        ${[
+          ['avoid', 'x', 'Né gấp', 'bg-rose-50 text-rose-700 border-rose-200'],
+          ['neutral', 'minus', 'Tạm ổn', 'bg-white text-slate-700 border-slate-300'],
+          ['repeat', 'thumbs-up', 'Chân ái', 'bg-emerald-50 text-emerald-700 border-emerald-200'],
+        ]
+          .map(
+            ([verdict, icon, label, cls]) => `
+              <button type="button" data-review-quick-stamp="${safeId}" data-review-quick-verdict="${verdict}" ${disabled} class="h-12 rounded-[6px] border ${cls} text-[15px] font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-95 transition disabled:opacity-60"><i data-lucide="${icon}" class="w-4 h-4"></i>${label}</button>`
+          )
+          .join('')}
+      </div>
+    `;
+    refreshIcons(elUnreviewedStrip);
   }
 
   function renderReviewList() {
     const { reviews } = getSnapshot();
     renderStats(reviews);
+    renderFavorites(reviews);
     renderDomainPills();
 
     const filtered = filterPersonalReviews(reviews, {
@@ -675,7 +737,7 @@ export function mountReviewApp(container, ctx = {}) {
       verdictFilter !== 'all' || domainFilter !== 'all' || searchQuery.trim().length > 0;
     if (elClearFilters) elClearFilters.classList.toggle('hidden', !hasFilter);
     if (elSearchClear) elSearchClear.classList.toggle('hidden', searchQuery.trim().length === 0);
-    if (elListHeading) elListHeading.textContent = `Kết quả ghi nhận (${filtered.length})`;
+    if (elListHeading) elListHeading.textContent = hasFilter ? `${filtered.length} kết quả` : 'Tất cả đánh giá';
 
     if (!elReviewList) return;
 
@@ -687,7 +749,7 @@ export function mountReviewApp(container, ctx = {}) {
             <button
               type="button"
               data-review-action="clear-all-filters"
-              class="h-9 px-3.5 rounded-[6px] bg-slate-900 text-white text-[13px] font-bold whitespace-nowrap inline-flex items-center gap-1.5"
+              class="h-11 px-3.5 rounded-[6px] bg-slate-900 text-white text-[13px] font-bold whitespace-nowrap inline-flex items-center gap-1.5"
             >
               Xem tất cả đánh giá
             </button>
@@ -700,7 +762,7 @@ export function mountReviewApp(container, ctx = {}) {
             <button
               type="button"
               data-review-action="open-add"
-              class="h-10 px-4 rounded-[6px] bg-slate-900 text-white text-[14px] font-extrabold whitespace-nowrap inline-flex items-center gap-1.5 active:scale-95 transition-transform"
+              class="h-12 px-5 rounded-[6px] bg-slate-900 text-white text-[15px] font-bold whitespace-nowrap inline-flex items-center gap-1.5 active:scale-95 transition-transform"
             >
               <i data-lucide="plus" class="w-4 h-4"></i>
               <span>Thêm đánh giá đầu tiên</span>
@@ -715,80 +777,37 @@ export function mountReviewApp(container, ctx = {}) {
       .map((r) => {
         const isRep = r.verdict === REVIEW_VERDICTS.REPEAT;
         const isAvo = r.verdict === REVIEW_VERDICTS.AVOID;
-        const borderAccent = isRep
-          ? 'border-l-emerald-500'
+        const [stampText, stampCls] = isRep
+          ? ['Chân ái', 'text-emerald-700']
           : isAvo
-            ? 'border-l-rose-500'
-            : 'border-l-slate-400';
-
-        const badge = isRep
-          ? '<span class="px-2.5 py-0.5 rounded-[6px] bg-emerald-50 text-emerald-700 border border-emerald-200 text-[13px] font-extrabold whitespace-nowrap shrink-0">✓ Chân ái</span>'
-          : isAvo
-            ? '<span class="px-2.5 py-0.5 rounded-[6px] bg-rose-50 text-rose-700 border border-rose-200 text-[13px] font-extrabold whitespace-nowrap shrink-0">✕ Né gấp</span>'
-            : '<span class="px-2.5 py-0.5 rounded-[6px] bg-slate-100 text-slate-600 border border-slate-200 text-[13px] font-bold whitespace-nowrap shrink-0">• Tạm ổn</span>';
+            ? ['Né gấp', 'text-rose-700']
+            : ['Tạm ổn', 'text-slate-600'];
 
         const safeId = escapeHtml(r.id);
         const safeName = escapeHtml(r.itemName || '');
-        const safeDomain = escapeHtml(getDomainLabel(r.domain));
-        const safeVendor = escapeHtml(r.vendorOrLocation || 'Không rõ nơi mua');
-        const safeNote = escapeHtml(r.prosConsNote || 'Chưa có ghi chú chi tiết.');
-        const formattedPrice = formatReviewPrice(r.price);
         const usesCount = Math.max(1, Number(r.usesCount || 1));
-        const isUseLoading = inFlightUseIds.has(r.id);
+        const metaText = [r.vendorOrLocation || getDomainLabel(r.domain), formatReviewPrice(r.price)]
+          .filter(Boolean)
+          .join(' · ');
 
         return `
-          <article class="animate-card bg-white rounded-[6px] border border-slate-200 border-l-4 ${borderAccent} p-4 shadow-sm space-y-2.5">
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0 flex-1">
-                <h3 class="text-[16px] font-extrabold text-slate-900 truncate">${safeName}</h3>
-                <div class="flex items-center gap-1.5 text-[13px] text-slate-500 mt-1 min-w-0">
-                  <span class="px-2 py-0.5 rounded-[6px] bg-slate-100 text-slate-700 text-[13px] font-semibold whitespace-nowrap shrink-0">${safeDomain}</span>
-                  <span class="truncate">${safeVendor}</span>
-                </div>
-              </div>
-              ${badge}
-            </div>
-
-            <p class="text-[14px] text-slate-700 leading-relaxed bg-slate-50 p-2.5 rounded-[6px] border border-slate-100">${safeNote}</p>
-
-            <div class="flex items-center justify-between gap-2 pt-1">
-              <span class="font-mono-num text-[14px] font-bold text-slate-900 whitespace-nowrap">${escapeHtml(formattedPrice || '—')}</span>
-              <div class="flex items-center gap-1.5 shrink-0">
-                ${
-                  isRep
-                    ? `
-                      <button
-                        type="button"
-                        data-review-increment-use="${safeId}"
-                        ${isUseLoading ? 'disabled' : ''}
-                        class="h-9 px-2.5 rounded-[6px] bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 disabled:opacity-50 text-[13px] font-extrabold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors active:scale-95"
-                      >
-                        <span>Đã dùng ×${usesCount}</span>
-                        <span class="opacity-80">(+1)</span>
-                      </button>
-                    `
-                    : ''
-                }
-                <button
-                  type="button"
-                  data-review-edit="${safeId}"
-                  class="w-9 h-9 rounded-[6px] bg-slate-100 hover:bg-slate-200 text-slate-600 inline-flex items-center justify-center whitespace-nowrap shrink-0 transition-colors"
-                  aria-label="Chỉnh sửa ${safeName}"
-                  title="Chỉnh sửa"
-                >
-                  <i data-lucide="pencil" class="w-4 h-4"></i>
-                </button>
-                <button
-                  type="button"
-                  data-review-delete="${safeId}"
-                  class="w-9 h-9 rounded-[6px] bg-slate-100 hover:bg-rose-50 hover:text-rose-600 text-slate-500 inline-flex items-center justify-center whitespace-nowrap shrink-0 transition-colors"
-                  aria-label="Xóa ${safeName}"
-                  title="Xóa"
-                >
-                  <i data-lucide="trash-2" class="w-4 h-4"></i>
-                </button>
-              </div>
-            </div>
+          <article class="animate-card overflow-hidden rounded-[6px] border border-slate-200 bg-white shadow-sm">
+            <button type="button" data-review-edit="${safeId}" class="block w-full p-4 text-left" aria-label="Xem và sửa ${safeName}">
+              <span class="flex items-start justify-between gap-3">
+                <span class="min-w-0 text-[17px] font-bold leading-snug text-slate-900 line-clamp-2 break-words">${safeName}</span>
+                <span class="ink-stamp shrink-0 ${stampCls}">${stampText}</span>
+              </span>
+              <span class="mt-1 block text-[13px] text-slate-600 break-words">${escapeHtml(metaText)}</span>
+              ${r.prosConsNote ? `<span class="mt-2 block text-[15px] leading-snug text-slate-800 break-words">${escapeHtml(r.prosConsNote)}</span>` : ''}
+            </button>
+            ${
+              isRep
+                ? `<div class="flex items-center justify-between gap-2 border-t border-slate-100 pl-4 pr-2">
+                    <span class="text-[13px] text-slate-600">Đã dùng <span class="font-bold tabular-nums text-slate-900">${usesCount}</span> lần</span>
+                    <button type="button" data-review-increment-use="${safeId}" ${inFlightUseIds.has(r.id) ? 'disabled' : ''} class="h-11 px-2 text-[13px] font-bold text-emerald-700 whitespace-nowrap active:scale-95 transition disabled:opacity-60">Dùng lần nữa</button>
+                  </div>`
+                : ''
+            }
           </article>
         `;
       })
@@ -801,6 +820,9 @@ export function mountReviewApp(container, ctx = {}) {
     if (!isMounted) return;
     renderUnreviewedStrip();
     renderReviewList();
+    const pending = getCurrentUnreviewedItems().length;
+    const total = getSnapshot().reviews.length;
+    setGlance('reviews', pending > 0 ? `${pending} món chờ chấm` : total > 0 ? `${total} món đã chấm` : 'Chưa có đánh giá');
   }
 
   function openFormModal(prefill = null, existingReview = null) {
@@ -809,7 +831,7 @@ export function mountReviewApp(container, ctx = {}) {
 
     if (existingReview) {
       editingReviewId = existingReview.id;
-      if (elModalTitle) elModalTitle.textContent = 'Cập nhật đánh giá';
+      if (elModalTitle) elModalTitle.textContent = 'Sửa đánh giá';
       if (elSubmitBtn) elSubmitBtn.textContent = 'Cập nhật';
       syncVerdictPickerButtons(existingReview.verdict || REVIEW_VERDICTS.REPEAT);
       if (elInpName) elInpName.value = existingReview.itemName || '';
@@ -820,7 +842,7 @@ export function mountReviewApp(container, ctx = {}) {
     } else {
       editingReviewId = null;
       if (elModalTitle) elModalTitle.textContent = 'Ghi nhận đánh giá';
-      if (elSubmitBtn) elSubmitBtn.textContent = 'Đóng dấu & Lưu';
+      if (elSubmitBtn) elSubmitBtn.textContent = 'Đóng dấu';
       syncVerdictPickerButtons(REVIEW_VERDICTS.REPEAT);
       if (prefill) {
         if (elInpName) elInpName.value = prefill.itemName || '';
@@ -830,8 +852,11 @@ export function mountReviewApp(container, ctx = {}) {
       }
     }
 
+    elFormDelete?.classList.toggle('hidden', !existingReview);
+    elFormDelete?.classList.toggle('inline-flex', Boolean(existingReview));
     elFormModal.classList.remove('hidden');
-    if (elInpName) elInpName.focus();
+    // Khi sửa thì không bật bàn phím ngay, để đọc lại trước.
+    if (!existingReview) (prefill ? elInpNote : elInpName)?.focus();
   }
 
   function closeFormModal() {
@@ -842,7 +867,11 @@ export function mountReviewApp(container, ctx = {}) {
 
   function openRouletteModal() {
     if (!elRouletteModal) return;
+    const { reviews } = getSnapshot();
+    // Đang lọc theo loại nào thì quay trong loại đó, nếu loại đó có món Chân ái.
+    rouletteDomain = getRoulettePool(reviews, domainFilter).length > 0 ? domainFilter : 'all';
     elRouletteModal.classList.remove('hidden');
+    renderRouletteDomains();
     spinRoulette();
   }
 
@@ -852,76 +881,83 @@ export function mountReviewApp(container, ctx = {}) {
     isSpinning = false;
   }
 
-  function spinRoulette(triggerEl = null) {
-    if (isSpinning || !isMounted) return;
+  function renderRouletteDomains() {
+    if (!elRlDomains) return;
     const { reviews } = getSnapshot();
-    const pool = getRoulettePool(reviews);
+    const options = [
+      ['all', 'Tất cả'],
+      [REVIEW_DOMAINS.FOOD, 'Món ăn'],
+      [REVIEW_DOMAINS.PRODUCT, 'Đồ dùng'],
+      [REVIEW_DOMAINS.PLACE, 'Chỗ chơi'],
+    ].filter(([key]) => key === 'all' || getRoulettePool(reviews, key).length > 0);
+    elRlDomains.classList.toggle('hidden', options.length < 3);
+    elRlDomains.innerHTML = options
+      .map(
+        ([key, label]) =>
+          `<button type="button" data-review-roulette-domain="${key}" aria-pressed="${key === rouletteDomain}" class="h-11 px-3 rounded-[6px] text-[13px] font-bold whitespace-nowrap ${
+            key === rouletteDomain ? 'bg-white text-slate-900' : 'bg-slate-800 text-slate-200'
+          }">${label}</button>`
+      )
+      .join('');
+  }
+
+  function setSpinButton(label, disabled) {
+    if (!elBtnSpinAgain) return;
+    elBtnSpinAgain.disabled = disabled;
+    elBtnSpinAgain.textContent = label;
+  }
+
+  /** Trục quay: dựng một dải tên, trượt chậm dần rồi dừng đúng ở món được chọn. */
+  function spinRoulette(triggerEl = null) {
+    if (isSpinning || !isMounted || !elRlReel) return;
+    const pool = getRoulettePool(getSnapshot().reviews, rouletteDomain);
+    if (elRlMeta) elRlMeta.textContent = '';
+    if (elRlNote) elRlNote.textContent = '';
+    if (elRlName) elRlName.textContent = '';
+
+    const rowHtml = (name) =>
+      `<li class="flex h-14 items-center justify-center px-4 text-[20px] font-extrabold text-white"><span class="truncate">${escapeHtml(name)}</span></li>`;
 
     if (!pool.length) {
-      if (elRlName) {
-        elRlName.classList.remove('text-emerald-400', 'animate-bump');
-        elRlName.textContent = 'Chưa có món Chân ái';
-      }
-      if (elRlMeta) elRlMeta.textContent = 'Hãy đánh dấu ít nhất 1 món ✓ Chân ái';
-      if (elRlNote) {
-        elRlNote.textContent =
-          'Vòng quay chỉ chọn từ các món, sản phẩm hoặc địa điểm bạn đã chấm Chân ái.';
-      }
-      if (elBtnSpinAgain) {
-        elBtnSpinAgain.disabled = true;
-        elBtnSpinAgain.textContent = 'Quay lại';
-      }
+      elRlReel.style.transition = 'none';
+      elRlReel.style.transform = 'none';
+      elRlReel.innerHTML = rowHtml('Chưa có món nào');
+      if (elRlNote) elRlNote.textContent = 'Chấm Chân ái ít nhất một món, tôi sẽ chọn giúp từ danh sách đó.';
+      setSpinButton('Quay', true);
       return;
     }
 
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    const rows = 22;
+    const names = Array.from({ length: rows }, (_, i) => pool[(i + Math.floor(Math.random() * pool.length)) % pool.length].itemName);
+    names.push(pick.itemName, pool[Math.floor(Math.random() * pool.length)].itemName);
+    const duration = prefersReducedMotion() ? 0 : 2200;
+
     isSpinning = true;
-    if (elBtnSpinAgain) {
-      elBtnSpinAgain.disabled = true;
-      elBtnSpinAgain.textContent = 'Đang quay...';
-    }
-    if (elRlName) elRlName.classList.remove('text-emerald-400', 'animate-bump');
-    if (elRlMeta) elRlMeta.textContent = 'Đang lọc danh sách chân ái...';
-    if (elRlNote) elRlNote.textContent = '...';
+    setSpinButton('Đang quay', true);
+    elRlReel.innerHTML = names.map(rowHtml).join('');
+    elRlReel.style.transition = 'none';
+    elRlReel.style.transform = 'translateY(0)';
+    void elRlReel.offsetHeight;
+    elRlReel.style.transition = `transform ${duration}ms cubic-bezier(0.12, 0.8, 0.16, 1)`;
+    elRlReel.style.transform = `translateY(-${rows * 56}px)`;
+    [60, 140, 230, 340, 480, 660, 900, 1220].forEach((ms) => {
+      if (ms < duration) trackTimeout(() => isSpinning && playSfx('tick'), ms);
+    });
 
-    let step = 0;
-    const totalSteps = 14;
-    const runStep = () => {
-      if (!isMounted || !elRouletteModal || elRouletteModal.classList.contains('hidden')) {
-        isSpinning = false;
-        return;
-      }
-
-      const pick = pool[Math.floor(Math.random() * pool.length)];
+    trackTimeout(() => {
+      if (!isSpinning) return;
+      isSpinning = false;
+      setSpinButton('Quay lần nữa', false);
       if (elRlName) elRlName.textContent = pick.itemName;
-      playSfx('tick');
-      step += 1;
-
-      if (step < totalSteps) {
-        const delay = 55 + step * 18;
-        trackTimeout(runStep, delay);
-      } else {
-        isSpinning = false;
-        if (elBtnSpinAgain) {
-          elBtnSpinAgain.disabled = false;
-          elBtnSpinAgain.textContent = 'Quay lại';
-        }
-        if (elRlName) {
-          elRlName.classList.add('text-emerald-400', 'animate-bump');
-          trackTimeout(() => elRlName?.classList.remove('animate-bump'), 350);
-        }
-        const pricePart = pick.price > 0 ? ` • ${formatReviewPrice(pick.price)}` : '';
-        if (elRlMeta) {
-          elRlMeta.textContent = `${pick.vendorOrLocation || 'Chân ái'}${pricePart}`;
-        }
-        if (elRlNote) {
-          elRlNote.textContent = `“${pick.prosConsNote || 'Rất đáng trải nghiệm lại.'}”`;
-        }
-        playSfx('stamp');
-        burstParticles(triggerEl || elBtnSpinAgain, 24);
+      if (elRlMeta) {
+        elRlMeta.textContent = [pick.vendorOrLocation, formatReviewPrice(pick.price)].filter(Boolean).join(' · ');
       }
-    };
-
-    runStep();
+      if (elRlNote) elRlNote.textContent = pick.prosConsNote || '';
+      hapticTap(30);
+      playSfx('stamp');
+      burstParticles(elRlReel.parentElement || triggerEl, 24);
+    }, duration + 40);
   }
 
   async function handleQuickStamp(finflowId, verdict, triggerEl) {
@@ -930,12 +966,20 @@ export function mountReviewApp(container, ctx = {}) {
     if (!item) return;
 
     inFlightQuickIds.add(finflowId);
-    renderUnreviewedStrip();
+    const deckCard = elUnreviewedStrip?.querySelector('[data-review-deck-card]');
+    if (deckCard && !prefersReducedMotion() && verdict !== REVIEW_VERDICTS.NEUTRAL) {
+      flySwipeCard(deckCard, verdict === REVIEW_VERDICTS.REPEAT ? 'right' : 'left');
+    }
+    elUnreviewedStrip?.querySelectorAll('[data-review-quick-stamp]').forEach((btn) => {
+      btn.disabled = true;
+    });
 
     const defaultNote =
       verdict === REVIEW_VERDICTS.REPEAT
-        ? 'Đánh dấu nhanh từ Thu Chi — Rất đáng tiền.'
-        : 'Đánh dấu nhanh từ Thu Chi — Không mua lại.';
+        ? 'Đáng tiền, sẽ mua lại.'
+        : verdict === REVIEW_VERDICTS.AVOID
+          ? 'Không đáng tiền, không mua lại.'
+          : 'Dùng được, không có gì đặc biệt.';
 
     try {
       await ctx.onCreateReview({
@@ -949,7 +993,6 @@ export function mountReviewApp(container, ctx = {}) {
       });
       if (!isMounted) return;
       playSfx(verdict === REVIEW_VERDICTS.AVOID ? 'avoid' : 'stamp');
-      showStampOverlay(verdict);
       if (verdict === REVIEW_VERDICTS.REPEAT) burstParticles(triggerEl, 18);
       floatTag('+15 XP', 'bg-emerald-500 text-slate-950', triggerEl);
       renderAll();
@@ -971,7 +1014,8 @@ export function mountReviewApp(container, ctx = {}) {
       if (!isMounted) return;
       playSfx('tick');
       burstParticles(triggerEl, 10);
-      floatTag('+1 lần dùng!', 'bg-indigo-600 text-white', triggerEl);
+      hapticTap();
+      floatTag('+1 lần', 'bg-emerald-700 text-white', triggerEl);
       renderAll();
     } catch {
       // Error toast is handled by app.js.
@@ -986,6 +1030,7 @@ export function mountReviewApp(container, ctx = {}) {
     try {
       const deleted = await ctx.onDeleteReview(reviewId);
       if (deleted && isMounted) {
+        closeFormModal();
         renderAll();
       }
     } catch {
@@ -995,6 +1040,7 @@ export function mountReviewApp(container, ctx = {}) {
 
   const onSearchInput = () => {
     searchQuery = elSearchInput?.value || '';
+    renderUnreviewedStrip();
     renderReviewList();
   };
   elSearchInput?.addEventListener('input', onSearchInput);
@@ -1048,7 +1094,7 @@ export function mountReviewApp(container, ctx = {}) {
       isSavingForm = false;
       if (elSubmitBtn && isMounted) {
         elSubmitBtn.disabled = false;
-        elSubmitBtn.textContent = editingReviewId ? 'Cập nhật' : 'Đóng dấu & Lưu';
+        elSubmitBtn.textContent = editingReviewId ? 'Cập nhật' : 'Đóng dấu';
       }
     }
   };
@@ -1080,14 +1126,14 @@ export function mountReviewApp(container, ctx = {}) {
       } else if (action === 'clear-search') {
         searchQuery = '';
         if (elSearchInput) elSearchInput.value = '';
-        renderReviewList();
+        renderAll();
         elSearchInput?.focus();
       } else if (action === 'clear-all-filters') {
         verdictFilter = 'all';
         domainFilter = 'all';
         searchQuery = '';
         if (elSearchInput) elSearchInput.value = '';
-        renderReviewList();
+        renderAll();
       }
       return;
     }
@@ -1123,6 +1169,27 @@ export function mountReviewApp(container, ctx = {}) {
       return;
     }
 
+    const skipBtn = event.target.closest('[data-review-skip]');
+    if (skipBtn) {
+      skippedItemIds.push(skipBtn.getAttribute('data-review-skip'));
+      renderUnreviewedStrip();
+      return;
+    }
+
+    const rouletteDomainBtn = event.target.closest('[data-review-roulette-domain]');
+    if (rouletteDomainBtn) {
+      if (isSpinning) return;
+      rouletteDomain = rouletteDomainBtn.getAttribute('data-review-roulette-domain') || 'all';
+      renderRouletteDomains();
+      spinRoulette();
+      return;
+    }
+
+    if (event.target.closest('#review-form-delete')) {
+      if (editingReviewId) handleDelete(editingReviewId);
+      return;
+    }
+
     const quickStampBtn = event.target.closest('[data-review-quick-stamp]');
     if (quickStampBtn) {
       const id = quickStampBtn.getAttribute('data-review-quick-stamp');
@@ -1146,13 +1213,20 @@ export function mountReviewApp(container, ctx = {}) {
       return;
     }
 
-    const deleteBtn = event.target.closest('[data-review-delete]');
-    if (deleteBtn) {
-      const id = deleteBtn.getAttribute('data-review-delete');
-      if (id) handleDelete(id);
-    }
   };
   container.addEventListener('click', onContainerClick);
+  const unbindSwipe = bindSwipeCards(container, {
+    selector: '[data-review-deck-card]',
+    canSwipe: () => inFlightQuickIds.size === 0,
+    onCommit: (card, side) => {
+      const verdict = side === 'right' ? REVIEW_VERDICTS.REPEAT : REVIEW_VERDICTS.AVOID;
+      handleQuickStamp(
+        card.getAttribute('data-review-deck-card'),
+        verdict,
+        elUnreviewedStrip?.querySelector(`[data-review-quick-verdict="${verdict}"]`)
+      );
+    },
+  });
 
   const onKeyDown = (event) => {
     if (event.key !== 'Escape') return;
@@ -1174,6 +1248,7 @@ export function mountReviewApp(container, ctx = {}) {
   return () => {
     isMounted = false;
     isSpinning = false;
+    unbindSwipe();
     activeTimers.forEach((id) => window.clearTimeout(id));
     activeTimers.clear();
     activeFxNodes.forEach((node) => node.remove());

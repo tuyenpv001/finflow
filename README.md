@@ -9,16 +9,29 @@ FinFlow là ứng dụng web đơn trang (SPA) quản lý tài chính cá nhân 
 - **Bảo mật & Auth Guard cục bộ:**
   - Đăng ký/đăng nhập băm SHA-256 thông qua Web Crypto API.
   - Khóa tạm thời sau 5 lần đăng nhập sai liên tiếp (`LOCKOUT_DURATION_MINUTES = 5`).
-  - Tự động khóa phiên sau **15 phút** không tương tác (`IDLE_TIMEOUT_MINUTES = 15`).
+  - Tự động khóa phiên sau **15 phút** không tương tác (`IDLE_TIMEOUT_MINUTES = 15`). Mặc định bật, tắt được theo từng thiết bị ở màn **Tôi**.
+  - **Quên mật khẩu:** gửi email đặt lại qua Supabase Auth. Cần thêm địa chỉ trang vào **Authentication → URL Configuration → Redirect URLs** trong Supabase.
 - **Tổng quan (Dashboard):**
   - Thẻ tổng số dư có nút ẩn/hiện riêng tư, tỷ lệ tiết kiệm, tổng thu/chi theo tháng.
   - Quản lý số dư theo từng ví (Tiền mặt, Ngân hàng, Ví điện tử...).
-  - Lọc, tìm kiếm và nhóm lịch sử giao dịch theo ngày.
+  - 5 giao dịch gần nhất; chạm vào một ví để xem giao dịch của ví đó.
+- **Giao dịch (Transactions):**
+  - Nhóm theo ngày, lọc theo loại và theo ví, tìm kiếm không cần gõ dấu.
 - **Ghi chép nhanh (Transaction Modal):**
   - Bottom-sheet tối ưu thao tác một tay trên điện thoại, nhập tiền định dạng VNĐ trực tiếp và các mức gợi ý nhanh (`50k`, `100k`, `200k`, `500k`, `1tr`).
-- **Báo cáo & Phân tích (Reports):**
+- **Báo cáo & Phân tích (Reports, `#report`):**
   - Biểu đồ Donut cơ cấu chi tiêu / thu nhập theo danh mục và biểu đồ cột xu hướng 6 tháng bằng Chart.js.
   - Thống kê dòng tiền ròng theo từng ví.
+- **Lịch & Bảo Trì:**
+  - Bầu trời đổi theo giờ thật, đếm ngược tới việc tiếp theo và bấm xong ngay tại đó.
+  - Biểu đồ việc xong 14 ngày, tâm trạng mỗi ngày, vòng nhắc bảo trì định kỳ (nút **Đã làm** tính lại chu kỳ).
+- **Học tập:**
+  - Thẻ lật: vuốt phải khi đã thuộc, vuốt trái để ôn lại. Mỗi thẻ chấm một lần mỗi vòng và báo ngày gặp lại.
+  - Màn tổng kết cuối vòng và biểu đồ **Trí nhớ của bạn** trong Kho Báu.
+- **Sổ Đánh Giá:**
+  - **Có nên mua không?** trả lời ngay từ các đánh giá cũ; món vừa mua bên FinFlow hiện thành chồng thẻ để vuốt chấm.
+- **Chuyển ứng dụng:** mỗi ô hiện tình trạng hôm nay (chỉ lưu dòng chữ ngắn trên máy, xóa khi đăng xuất).
+- **Nhắc việc:** thông báo của hệ điều hành cho lịch, bảo trì và thẻ học đến hạn. Bật theo từng máy trong **Trung tâm thông báo**. Muốn nhận cả khi đã đóng ứng dụng thì làm mục 6.
 - **Kế hoạch & Cài đặt (Plan & Settings):**
   - **Ngân sách:** Thiết lập hạn mức theo danh mục với 4 trạng thái cảnh báo (`An toàn`, `Cảnh báo >=70%`, `Nguy hiểm >=90%`, `Vượt hạn mức`).
   - **Mục tiêu tiết kiệm:** Theo dõi tiến độ và nạp tiền tích lũy.
@@ -127,3 +140,22 @@ Vì ứng dụng sử dụng **ES6 Modules** (`<script type="module">`), trình 
 >
 > **Mẹo dùng trên điện thoại:** Mở link GitHub Pages bằng Safari (iOS) hoặc Chrome (Android) → chọn **Thêm vào Màn hình chính (Add to Home Screen)** để trải nghiệm như một ứng dụng di động độc lập.
 
+---
+
+## 6. Gửi nhắc việc khi ứng dụng đã đóng
+
+Chỉ cần làm một lần. Cần chạy `os_notifications_schema.sql` trước nếu chưa có các bảng `os_*`.
+
+1. Mở `supabase/.env.push`, đổi `VAPID_SUBJECT` thành địa chỉ trang web của bạn. File này chứa khóa riêng và đã được Git bỏ qua; hãy cất một bản ở nơi an toàn.
+2. Triển khai Edge Function:
+   ```bash
+   npx supabase login
+   npx supabase secrets set --env-file supabase/.env.push --project-ref qscrkpjprkkvcuvkrvyk
+   npx supabase functions deploy send-reminders --no-verify-jwt --project-ref qscrkpjprkkvcuvkrvyk
+   ```
+   `--no-verify-jwt` là cần thiết vì function tự kiểm tra `CRON_SECRET`.
+3. Mở `supabase_push_cron.sql`, dán vào **SQL Editor** của Supabase, thay `<CRON_SECRET>` bằng giá trị trong `supabase/.env.push` rồi chạy.
+4. Đưa mã mới lên trang web, mở ứng dụng trên điện thoại → **Trung tâm thông báo** → **Bật nhắc việc**. Trên iPhone phải thêm vào Màn hình chính trước và mở từ biểu tượng đó.
+5. Thử: tạo một việc bắt đầu sau khoảng 40 phút, đóng ứng dụng. Thông báo sẽ đến trước giờ bắt đầu 25–30 phút, nếu không rơi vào giờ yên lặng.
+
+Sửa `js/rules/` hoặc `supabase/src/` thì phải đóng gói lại (lệnh ở đầu `supabase/src/send-reminders.js`) và triển khai lại.
