@@ -103,22 +103,18 @@ function mapSupabaseAuthError(error) {
         return 'Bạn thao tác quá nhanh. Vui lòng đợi ít phút rồi thử lại.';
     }
     if (msg.includes('network') || msg.includes('fetch')) {
-        return 'Không thể kết nối tới máy chủ Supabase. Vui lòng kiểm tra mạng.';
+        return 'Không thể kết nối tới máy chủ. Vui lòng kiểm tra mạng.';
     }
     return error.message;
 }
 
-function renderGatekeeperCardShell({ badge, title, subtitle, bodyHtml }) {
+function renderGatekeeperCardShell({ title, subtitle, bodyHtml }) {
     return `
         <div class="w-full max-w-md mx-auto">
             <!-- Brand Header -->
             <div class="flex flex-col items-center text-center mb-5">
                 <div class="w-12 h-12 rounded-[6px] bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-lg shadow-emerald-600/20 mb-3">
                     <i data-lucide="shield-check" class="w-6 h-6"></i>
-                </div>
-                <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] bg-white/90 border border-slate-200/80 shadow-xs text-[13px] font-semibold text-slate-600 mb-2">
-                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                    <span>${escapeHtml(badge)}</span>
                 </div>
                 <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">${escapeHtml(title)}</h1>
                 <p class="text-[15px] text-slate-500 mt-1 max-w-sm leading-relaxed">${escapeHtml(subtitle)}</p>
@@ -129,13 +125,64 @@ function renderGatekeeperCardShell({ badge, title, subtitle, bodyHtml }) {
                 ${bodyHtml}
             </div>
 
-            <!-- Security Footer -->
-            <p class="mt-4 text-center text-[13px] text-slate-400 flex items-center justify-center gap-1.5">
-                <i data-lucide="cloud" class="w-3.5 h-3.5 text-slate-400"></i>
-                <span>Xác thực bảo mật qua Supabase Auth &amp; PostgreSQL RLS</span>
-            </p>
         </div>
     `;
+}
+
+/**
+ * Dialog đặt mật khẩu mới, mở khi người dùng quay lại từ thư "Quên mật khẩu".
+ */
+export function openNewPasswordDialog() {
+    document.getElementById('ff-new-password-dialog')?.remove();
+    const dialog = document.createElement('div');
+    dialog.id = 'ff-new-password-dialog';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-labelledby', 'ff-new-password-title');
+    dialog.className = 'fixed inset-0 z-[70] flex items-end justify-center bg-slate-900/60';
+    dialog.innerHTML = `
+        <form class="w-full max-w-md bg-white rounded-t-[6px] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-4" novalidate>
+            <div>
+                <h2 id="ff-new-password-title" class="text-lg font-bold text-slate-900">Đặt mật khẩu mới</h2>
+                <p class="text-[15px] text-slate-600">Ít nhất ${SECURITY_POLICY.MIN_PASSWORD_LENGTH} ký tự.</p>
+            </div>
+            <input type="password" autocomplete="new-password" aria-label="Mật khẩu mới" placeholder="Mật khẩu mới"
+                class="w-full h-12 px-3.5 rounded-[6px] border border-slate-200 text-base text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600">
+            <p data-error class="hidden text-[13px] font-medium text-rose-600"></p>
+            <div class="grid grid-cols-2 gap-2">
+                <button type="button" data-skip class="h-12 rounded-[6px] bg-slate-100 text-slate-800 text-base font-semibold">Để sau</button>
+                <button type="submit" class="h-12 rounded-[6px] bg-emerald-700 text-white text-base font-semibold disabled:opacity-60">Lưu</button>
+            </div>
+        </form>
+    `;
+    document.body.appendChild(dialog);
+
+    const input = dialog.querySelector('input');
+    const errorEl = dialog.querySelector('[data-error]');
+    const submitBtn = dialog.querySelector('button[type="submit"]');
+    const showError = (msg) => {
+        errorEl.textContent = msg;
+        errorEl.classList.remove('hidden');
+    };
+    input.focus();
+    dialog.querySelector('[data-skip]').addEventListener('click', () => dialog.remove());
+    dialog.querySelector('form').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (input.value.length < SECURITY_POLICY.MIN_PASSWORD_LENGTH) {
+            showError(`Mật khẩu phải có ít nhất ${SECURITY_POLICY.MIN_PASSWORD_LENGTH} ký tự.`);
+            return;
+        }
+        submitBtn.disabled = true;
+        try {
+            const { error } = await supabase.auth.updateUser({ password: input.value });
+            if (error) throw new Error(mapSupabaseAuthError(error));
+            dialog.remove();
+            showToast({ title: 'Đã đổi mật khẩu', message: 'Lần sau hãy dùng mật khẩu mới.', type: 'success' });
+        } catch (err) {
+            showError(err?.message || 'Không đổi được mật khẩu. Vui lòng thử lại.');
+            submitBtn.disabled = false;
+        }
+    });
 }
 
 /**
@@ -232,7 +279,6 @@ export function mountAuthGatekeeper(options = {}) {
     const renderConfigMissingView = () => {
         if (!authRoot || destroyed) return;
         authRoot.innerHTML = renderGatekeeperCardShell({
-            badge: 'Thiếu cấu hình Supabase',
             title: 'Kết nối Supabase Cloud',
             subtitle:
                 'Vui lòng điền SUPABASE_URL và SUPABASE_ANON_KEY để kích hoạt xác thực và đồng bộ dữ liệu.',
@@ -240,7 +286,7 @@ export function mountAuthGatekeeper(options = {}) {
                 <div class="space-y-4 text-[15px] text-slate-700">
                     <div class="rounded-[6px] bg-amber-50 border border-amber-200 p-4 text-amber-900 space-y-2">
                         <p class="font-semibold flex items-center gap-2">
-                            <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-600 shrink-0"></i>
+                            <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-700 shrink-0"></i>
                             <span>Chưa thiết lập khóa Supabase</span>
                         </p>
                         <p class="text-[13px] leading-relaxed">
@@ -266,25 +312,24 @@ export function mountAuthGatekeeper(options = {}) {
     const renderConfirmationPendingView = (email) => {
         if (!authRoot || destroyed) return;
         authRoot.innerHTML = renderGatekeeperCardShell({
-            badge: 'Xác nhận email',
             title: 'Kiểm tra hộp thư của bạn',
             subtitle: `Chúng tôi đã gửi liên kết kích hoạt tài khoản tới ${email}.`,
             bodyHtml: `
                 <div class="space-y-4">
                     <div class="rounded-[6px] bg-emerald-50 border border-emerald-200 p-4 text-[15px] text-emerald-900 space-y-2 leading-relaxed">
                         <p class="font-semibold flex items-center gap-2">
-                            <i data-lucide="mail-check" class="w-4 h-4 text-emerald-600 shrink-0"></i>
+                            <i data-lucide="mail-check" class="w-4 h-4 text-emerald-700 shrink-0"></i>
                             <span>Đăng ký tài khoản thành công</span>
                         </p>
                         <p class="text-[13px]">
-                            Vui lòng mở email xác nhận từ Supabase và bấm vào liên kết kích hoạt, sau đó quay lại đăng nhập để bắt đầu sử dụng FinFlow.
+                            Vui lòng mở email xác nhận và bấm vào liên kết kích hoạt, sau đó quay lại đăng nhập để bắt đầu sử dụng FinFlow.
                         </p>
                     </div>
 
                     <button
                         type="button"
                         id="btn-back-login-after-signup"
-                        class="w-full min-h-[44px] h-12 inline-flex items-center justify-center gap-2 py-3 px-4 rounded-[6px] bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-base font-semibold shadow-sm transition"
+                        class="w-full min-h-[44px] h-12 inline-flex items-center justify-center gap-2 py-3 px-4 rounded-[6px] bg-emerald-700 hover:bg-emerald-800 active:scale-95 text-white text-base font-semibold shadow-sm transition"
                     >
                         <i data-lucide="log-in" class="w-4 h-4"></i>
                         <span>Chuyển sang Đăng nhập</span>
@@ -353,9 +398,8 @@ export function mountAuthGatekeeper(options = {}) {
         const legacyDetected = hasLegacyLocalData();
 
         authRoot.innerHTML = renderGatekeeperCardShell({
-            badge: 'Supabase Cloud Sync',
-            title: 'Đăng nhập FinFlow',
-            subtitle: 'Truy cập dữ liệu thu chi được đồng bộ an toàn trên đám mây.',
+            title: 'Chào bạn quay lại',
+            subtitle: 'Đăng nhập để xem sổ thu chi của bạn.',
             bodyHtml: `
                 ${renderAuthTabsHtml('login')}
 
@@ -372,8 +416,8 @@ export function mountAuthGatekeeper(options = {}) {
                     ${
                         legacyDetected
                             ? `<div class="rounded-[6px] bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-[13px] text-emerald-900 flex items-start gap-2">
-                                   <i data-lucide="hard-drive-upload" class="w-4 h-4 text-emerald-600 shrink-0 mt-0.5"></i>
-                                   <span>Phát hiện dữ liệu cũ trên trình duyệt này — bạn có thể đồng bộ lên Cloud sau khi đăng nhập.</span>
+                                   <i data-lucide="hard-drive-upload" class="w-4 h-4 text-emerald-700 shrink-0 mt-0.5"></i>
+                                   <span>Trình duyệt này còn dữ liệu cũ. Sau khi đăng nhập, bạn có thể chuyển vào tài khoản.</span>
                                </div>`
                             : ''
                     }
@@ -409,7 +453,7 @@ export function mountAuthGatekeeper(options = {}) {
                                 <button
                                     type="button"
                                     data-toggle-password="login-password"
-                                    class="absolute inset-y-0 right-0 w-11 min-w-[44px] rounded-[6px] flex items-center justify-center text-slate-400 hover:text-slate-700"
+                                    class="absolute inset-y-0 right-0 w-11 min-w-[44px] rounded-[6px] flex items-center justify-center text-slate-500 hover:text-slate-700"
                                     aria-label="Hiện mật khẩu"
                                 >
                                     <i data-lucide="eye" class="w-4 h-4"></i>
@@ -417,12 +461,16 @@ export function mountAuthGatekeeper(options = {}) {
                             </div>
                         </div>
 
+                        <div class="-mt-2 text-right">
+                            <button type="button" id="btn-forgot-password" class="min-h-[44px] text-[15px] font-semibold text-emerald-700">Quên mật khẩu?</button>
+                        </div>
+
                         <div id="login-error-box" class="hidden rounded-[6px] bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-[13px] font-medium text-rose-700"></div>
 
                         <button
                             id="btn-login-submit"
                             type="submit"
-                            class="w-full min-h-[44px] h-12 inline-flex items-center justify-center gap-2 py-3 px-4 rounded-[6px] bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-base font-semibold shadow-sm transition disabled:opacity-60 disabled:cursor-not-allowed"
+                            class="w-full min-h-[44px] h-12 inline-flex items-center justify-center gap-2 py-3 px-4 rounded-[6px] bg-emerald-700 hover:bg-emerald-800 active:scale-95 text-white text-base font-semibold shadow-sm transition disabled:opacity-60 disabled:cursor-not-allowed"
                         >
                             <i data-lucide="log-in" class="w-4 h-4"></i>
                             <span>Đăng nhập</span>
@@ -460,6 +508,34 @@ export function mountAuthGatekeeper(options = {}) {
         emailInput?.addEventListener('input', () => setError(''));
         passwordInput?.addEventListener('input', () => setError(''));
 
+        const forgotBtn = authRoot.querySelector('#btn-forgot-password');
+        forgotBtn?.addEventListener('click', async () => {
+            if (isSubmitting || destroyed) return;
+            const email = (emailInput?.value || '').trim().toLowerCase();
+            if (!EMAIL_REGEX.test(email)) {
+                setError('Nhập email của bạn ở trên, rồi bấm lại Quên mật khẩu.');
+                emailInput?.focus();
+                return;
+            }
+            isSubmitting = true;
+            forgotBtn.disabled = true;
+            try {
+                const { error } = await supabase.auth.resetPasswordForEmail(email, {
+                    redirectTo: `${window.location.origin}${window.location.pathname}`,
+                });
+                if (error) throw new Error(mapSupabaseAuthError(error));
+                if (destroyed) return;
+                prefillEmail = email;
+                currentNotice = 'Nếu email này đã đăng ký, thư đặt lại mật khẩu sẽ tới trong vài phút.';
+                renderCurrentView();
+            } catch (err) {
+                setError(err?.message || 'Không gửi được thư. Vui lòng thử lại.');
+            } finally {
+                isSubmitting = false;
+                forgotBtn.disabled = false;
+            }
+        });
+
         form?.addEventListener('submit', async (event) => {
             event.preventDefault();
             if (isSubmitting || destroyed) return;
@@ -494,7 +570,7 @@ export function mountAuthGatekeeper(options = {}) {
                     throw new Error(mapSupabaseAuthError(error));
                 }
                 if (!data?.user) {
-                    throw new Error('Không nhận được thông tin tài khoản từ Supabase.');
+                    throw new Error('Không nhận được thông tin tài khoản.');
                 }
 
                 await hydrateAndComplete({
@@ -526,16 +602,15 @@ export function mountAuthGatekeeper(options = {}) {
         if (!authRoot || destroyed) return;
 
         authRoot.innerHTML = renderGatekeeperCardShell({
-            badge: 'Tạo tài khoản mới',
-            title: 'Đăng ký FinFlow',
-            subtitle: 'Tạo tài khoản với Email & Mật khẩu để lưu trữ và đồng bộ dữ liệu trên Supabase.',
+            title: 'Tạo tài khoản',
+            subtitle: 'Dữ liệu được lưu theo tài khoản, dùng được trên mọi thiết bị.',
             bodyHtml: `
                 ${renderAuthTabsHtml('register')}
 
                 <form id="ff-supabase-register-form" class="space-y-4" novalidate>
                     <div>
                         <label for="register-full-name" class="block text-[15px] font-semibold text-slate-700 mb-1.5">
-                            Họ và tên <span class="text-[13px] font-normal text-slate-400">(không bắt buộc)</span>
+                            Họ và tên <span class="text-[13px] font-normal text-slate-500">(không bắt buộc)</span>
                         </label>
                         <input
                             id="register-full-name"
@@ -576,7 +651,7 @@ export function mountAuthGatekeeper(options = {}) {
                             <button
                                 type="button"
                                 data-toggle-password="register-password"
-                                class="absolute inset-y-0 right-0 w-11 min-w-[44px] rounded-[6px] flex items-center justify-center text-slate-400 hover:text-slate-700"
+                                class="absolute inset-y-0 right-0 w-11 min-w-[44px] rounded-[6px] flex items-center justify-center text-slate-500 hover:text-slate-700"
                                 aria-label="Hiện mật khẩu"
                             >
                                 <i data-lucide="eye" class="w-4 h-4"></i>
@@ -599,7 +674,7 @@ export function mountAuthGatekeeper(options = {}) {
                             <button
                                 type="button"
                                 data-toggle-password="register-confirm-password"
-                                class="absolute inset-y-0 right-0 w-11 min-w-[44px] rounded-[6px] flex items-center justify-center text-slate-400 hover:text-slate-700"
+                                class="absolute inset-y-0 right-0 w-11 min-w-[44px] rounded-[6px] flex items-center justify-center text-slate-500 hover:text-slate-700"
                                 aria-label="Hiện mật khẩu xác nhận"
                             >
                                 <i data-lucide="eye" class="w-4 h-4"></i>
@@ -612,7 +687,7 @@ export function mountAuthGatekeeper(options = {}) {
                     <button
                         id="btn-register-submit"
                         type="submit"
-                        class="w-full min-h-[44px] h-12 inline-flex items-center justify-center gap-2 py-3 px-4 rounded-[6px] bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-base font-semibold shadow-sm transition disabled:opacity-60 disabled:cursor-not-allowed"
+                        class="w-full min-h-[44px] h-12 inline-flex items-center justify-center gap-2 py-3 px-4 rounded-[6px] bg-emerald-700 hover:bg-emerald-800 active:scale-95 text-white text-base font-semibold shadow-sm transition disabled:opacity-60 disabled:cursor-not-allowed"
                     >
                         <i data-lucide="user-plus" class="w-4 h-4"></i>
                         <span>Tạo tài khoản</span>
@@ -702,7 +777,7 @@ export function mountAuthGatekeeper(options = {}) {
                     throw new Error(mapSupabaseAuthError(error));
                 }
                 if (!data?.user) {
-                    throw new Error('Không thể khởi tạo tài khoản trên Supabase.');
+                    throw new Error('Không thể tạo tài khoản.');
                 }
 
                 if (!data.session) {

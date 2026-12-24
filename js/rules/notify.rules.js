@@ -400,7 +400,7 @@ export function evaluateCalendarNotificationCandidates({
         type: CALENDAR_NOTIFY_TYPES.MAINT_LOW_HP,
         dedupe_key: buildDedupeKey('calendar', CALENDAR_NOTIFY_TYPES.MAINT_LOW_HP, item.id, todayStr),
         title: `Bảo trì sắp cạn: ${item.title}`,
-        body: `Thanh sinh lực còn ${health.healthPct}% (${health.statusText}). Nạp lại 100% để nhận +25 ĐKL.`,
+        body: `${health.statusText.replace('Cạn • ', '')}. Làm xong nhớ bấm "Đã làm" để tính lại chu kỳ.`,
         action_payload: {
           app: 'calendar',
           app_id: 'calendar',
@@ -454,7 +454,7 @@ export function evaluateCalendarNotificationCandidates({
       app_id: 'calendar',
       type: CALENDAR_NOTIFY_TYPES.DAILY_PULSE_REMINDER,
       dedupe_key: buildDedupeKey('calendar', CALENDAR_NOTIFY_TYPES.DAILY_PULSE_REMINDER, 'today', todayStr),
-      title: 'Chốt Daily Pulse hôm nay (+10 ĐKL)',
+      title: 'Hôm nay bạn thấy sao?',
       body: `Chạm 1 lần để lưu nhịp năng lượng ngày ${dd}/${mm} và giữ chuỗi kỷ luật.`,
       action_payload: {
         app: 'calendar',

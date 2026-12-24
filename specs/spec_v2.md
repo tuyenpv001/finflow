@@ -41,6 +41,7 @@ Tính toán hạn mức chi tiêu an toàn mỗi ngày và cơ chế bù trừ b
 - **BR-SAFE-01 (Công thức Hạn mức Ngày cơ sở):**
   - Lấy tổng ngân sách chi tiêu thiết yếu trong tháng (`totalMonthlyBudget`) trừ đi tổng chi tiêu từ đầu tháng đến hết hôm qua (`spentBeforeToday`), sau đó chia cho số ngày còn lại trong tháng tính cả hôm nay (`remainingDaysInMonth`, tối thiểu `1`):
     $$\text{Daily Safe Limit} = \frac{\text{totalMonthlyBudget} - \text{spentBeforeToday}}{\text{remainingDaysInMonth}}$$
+  - `spentBeforeToday` và `spentToday` chỉ tính khoản chi thuộc các danh mục đang có ngân sách trong tháng, để khớp với màn Ngân sách. Nếu có ngân sách không gắn danh mục thì tính mọi khoản chi.
 - **BR-SAFE-02 (Số dư khả dụng hôm nay - Remaining Today):**
   - $\text{Remaining Today} = \text{Daily Safe Limit} - \text{spentToday}$.
 - **BR-SAFE-03 (Cơ chế Bù trừ tự động - Rollover Adjustment):**

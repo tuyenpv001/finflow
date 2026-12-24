@@ -1,6 +1,11 @@
 import { supabase, isSupabaseConfigured } from './config/supabase.config.js';
-import { getCurrentMonthKey } from './rules/format.rules.js';
-import { DEFAULT_WALLETS, DEFAULT_CATEGORIES } from './rules/finance.rules.js';
+import {
+  formatCurrencyVND,
+  getCurrentMonthKey,
+  parseRawCurrencyInput,
+} from './rules/format.rules.js';
+import { isUserSessionExpired } from './rules/auth.rules.js';
+import { DEFAULT_WALLETS, DEFAULT_CATEGORIES, normalizeSearchText } from './rules/finance.rules.js';
 import { PURPOSE_STATUSES } from './rules/purpose.rules.js';
 import { PSYCHOLOGY_DEFAULTS, COOLING_STATUSES } from './rules/psychology.rules.js';
 import { sortReviewsDesc } from './rules/review.rules.js';
@@ -40,6 +45,7 @@ import {
 import {
   mountAuthGatekeeper,
   lockAppShell,
+  openNewPasswordDialog,
   unlockAppShell,
 } from './ui/auth.ui.js';
 import { showToast as showComponentToast } from './ui/components.ui.js';
@@ -50,13 +56,22 @@ import {
   resetOsShellForAuth,
   refreshOsUnreadCount,
 } from './core/os-shell.js';
-import { loadCalendarBundle, syncCalendarNotifications } from './services/calendar.service.js';
-import { loadStudyBundle, syncStudyNotifications } from './services/study.service.js';
+import { refreshPushDevice } from './services/notify.service.js';
+import { startReminders, stopReminders } from './services/reminder.service.js';
 import { mountCalendarApp } from './ui/calendar.ui.js';
 import { mountStudyApp } from './ui/study.ui.js';
+import { setGlance } from './core/os-glance.js';
 import { mountReviewApp } from './ui/review.ui.js';
 import { renderDashboardView } from './ui/dashboard.ui.js';
 import { openTransactionModal } from './ui/transaction.ui.js';
+import {
+  bindMonthSwitcher,
+  renderMonthSwitcherHtml,
+  renderRecentTransactionsHtml,
+  renderTransactionGroupsHtml,
+  resolveCategory,
+  resolveWallet,
+} from './ui/tx-list.ui.js';
 import { renderReportView } from './ui/report.ui.js';
 import { renderPlanAndSettingsView } from './ui/plan.ui.js';
 
@@ -64,6 +79,8 @@ const APP_ROOT_ID = 'app-root';
 const FINFLOW_CONTAINER_ID = 'app-container-finflow';
 const AUTH_ROOT_ID = 'auth-root';
 const CONFIRM_MODAL_ID = 'finflow-confirm-modal';
+const IDLE_LOCK_KEY = 'life-os:idle-lock';
+const LAST_ACTIVITY_KEY = 'life-os:last-activity';
 
 let appRootEl = null;
 let authRootEl = null;
@@ -80,10 +97,10 @@ const GUARD_SUB_TABS = new Set(['cooling', 'radar', 'price']);
 let currentRoute = 'dashboard';
 let currentPlanSubTab = 'budgets';
 let currentGuardSubTab = 'cooling';
-let isDashboardReportExpanded = false;
-let shouldScrollToReport = false;
+let shouldScrollToRadar = false;
 let isInternalHashUpdate = false;
 let txFilterType = 'all';
+let txFilterWalletId = 'all';
 let txSearchQuery = '';
 let priceCalcAmount = '';
 let priceCalcLabel = '';
@@ -342,10 +359,10 @@ function showToast(messageOrOpts, type = 'info', duration = 3500) {
 /**
  * Format network/API/JWT errors cleanly in Vietnamese for Toast display.
  * @param {unknown} error
- * @param {string} [fallbackMessage='Đã xảy ra lỗi khi đồng bộ dữ liệu với Supabase.']
+ * @param {string} [fallbackMessage='Đã xảy ra lỗi khi đồng bộ dữ liệu.']
  * @returns {string}
  */
-function formatApiError(error, fallbackMessage = 'Đã xảy ra lỗi khi đồng bộ dữ liệu với Supabase.') {
+function formatApiError(error, fallbackMessage = 'Đã xảy ra lỗi khi đồng bộ dữ liệu.') {
   const rawMessage = String(error?.message || error || '').trim();
   const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
 
@@ -355,7 +372,7 @@ function formatApiError(error, fallbackMessage = 'Đã xảy ra lỗi khi đồn
       rawMessage
     )
   ) {
-    return 'Mất kết nối mạng hoặc không thể kết nối tới máy chủ Supabase. Vui lòng kiểm tra Internet và thử lại.';
+    return 'Mất kết nối mạng hoặc không thể kết nối tới máy chủ. Vui lòng kiểm tra Internet và thử lại.';
   }
 
   if (/jwt expired|invalid jwt|pgrst301|session.*expired|auth session missing/i.test(rawMessage)) {
@@ -403,12 +420,16 @@ function confirmAction(title, message, confirmLabel = 'Xác nhận') {
 
     const modal = document.createElement('div');
     modal.id = CONFIRM_MODAL_ID;
+    modal.setAttribute('role', 'alertdialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-labelledby', 'finflow-confirm-title');
+    const previousFocus = document.activeElement;
     modal.className =
       'fixed inset-0 z-[65] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4';
     modal.innerHTML = `
       <div class="w-full max-w-sm bg-white rounded-[6px] shadow-2xl p-4 space-y-4">
         <div class="space-y-1.5">
-          <h3 class="text-lg font-bold text-slate-900">${escapeHtml(title)}</h3>
+          <h2 id="finflow-confirm-title" class="text-lg font-bold text-slate-900">${escapeHtml(title)}</h2>
           <p class="text-[15px] text-slate-600 leading-relaxed">${escapeHtml(message)}</p>
         </div>
         <div class="flex items-center gap-2">
@@ -423,9 +444,18 @@ function confirmAction(title, message, confirmLabel = 'Xác nhận') {
     `;
 
     const finish = (result) => {
+      window.removeEventListener('keydown', handleEscape, true);
       modal.remove();
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
       resolve(result);
     };
+    // Bắt Escape ở pha capture để không đóng luôn form nằm phía dưới.
+    function handleEscape(event) {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      finish(false);
+    }
+    window.addEventListener('keydown', handleEscape, true);
 
     modal.addEventListener('click', (e) => {
       if (e.target === modal) finish(false);
@@ -434,6 +464,7 @@ function confirmAction(title, message, confirmLabel = 'Xác nhận') {
     modal.querySelector('[data-confirm-ok]')?.addEventListener('click', () => finish(true));
 
     document.body.appendChild(modal);
+    modal.querySelector('[data-confirm-cancel]')?.focus();
   });
 }
 
@@ -464,7 +495,7 @@ function destroyAuthGatekeeper() {
  * Render loading indicator inside `#auth-root` while `#app-root` remains locked.
  * @param {string} message
  */
-function renderAuthLoadingState(message = 'Đang kết nối Supabase Cloud...') {
+function renderAuthLoadingState(message = 'Đang kết nối...') {
   const authRoot = resolveAuthRoot();
   const appRoot = resolveAppRoot();
   destroyAuthGatekeeper();
@@ -472,11 +503,11 @@ function renderAuthLoadingState(message = 'Đang kết nối Supabase Cloud...')
 
   authRoot.innerHTML = `
     <div class="w-full max-w-sm mx-auto bg-white rounded-[6px] border border-slate-200/90 shadow-soft p-4 text-center space-y-3">
-      <div class="w-12 h-12 rounded-[6px] bg-emerald-50 text-emerald-600 mx-auto flex items-center justify-center">
+      <div class="w-12 h-12 rounded-[6px] bg-emerald-50 text-emerald-700 mx-auto flex items-center justify-center">
         <i data-lucide="loader-2" class="w-6 h-6 ff-spin"></i>
       </div>
       <div class="space-y-1">
-        <h2 class="text-lg font-bold text-slate-900">FinFlow Cloud</h2>
+        <h2 class="text-lg font-bold text-slate-900">FinFlow</h2>
         <p class="text-[15px] text-slate-500">${escapeHtml(message)}</p>
       </div>
     </div>
@@ -502,7 +533,7 @@ function renderBootErrorState(message, onRetry) {
           <i data-lucide="wifi-off" class="w-5 h-5"></i>
         </div>
         <div class="space-y-1">
-          <h2 class="text-lg font-bold text-slate-900">Không thể tải dữ liệu Cloud</h2>
+          <h2 class="text-lg font-bold text-slate-900">Không thể tải dữ liệu</h2>
           <p class="text-[15px] text-slate-600 leading-relaxed">${escapeHtml(message)}</p>
         </div>
       </div>
@@ -511,7 +542,7 @@ function renderBootErrorState(message, onRetry) {
         <button
           type="button"
           id="boot-retry-btn"
-          class="flex-1 min-h-[44px] h-11 px-4 rounded-[6px] bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-[15px] font-semibold transition"
+          class="flex-1 min-h-[44px] h-11 px-4 rounded-[6px] bg-emerald-700 hover:bg-emerald-800 active:scale-95 text-white text-[15px] font-semibold transition"
         >
           Thử lại
         </button>
@@ -573,9 +604,7 @@ function setHashProgrammatically(nextHash) {
 function syncRouteFromHash() {
   const hash = String(window.location.hash || '').replace(/^#\/?/, '').toLowerCase();
   if (hash === 'report') {
-    currentRoute = 'dashboard';
-    isDashboardReportExpanded = true;
-    shouldScrollToReport = true;
+    currentRoute = 'report';
   } else if (hash === 'transactions') {
     currentRoute = 'transactions';
   } else if (hash === 'plan' || hash === 'plan/budgets' || hash === 'budgets') {
@@ -605,8 +634,6 @@ function syncRouteFromHash() {
     currentRoute = 'me';
   } else {
     currentRoute = 'dashboard';
-    isDashboardReportExpanded = false;
-    shouldScrollToReport = false;
   }
 }
 
@@ -617,9 +644,8 @@ function syncRouteFromHash() {
  */
 function navigateTo(route, subTab = null) {
   if (route === 'report') {
-    currentRoute = 'dashboard';
-    isDashboardReportExpanded = true;
-    shouldScrollToReport = true;
+    currentRoute = 'report';
+    shouldScrollToRadar = subTab === 'radar';
     setHashProgrammatically('#report');
   } else if (route === 'transactions') {
     currentRoute = 'transactions';
@@ -659,8 +685,6 @@ function navigateTo(route, subTab = null) {
     setHashProgrammatically('#me');
   } else {
     currentRoute = 'dashboard';
-    isDashboardReportExpanded = false;
-    shouldScrollToReport = false;
     setHashProgrammatically('#dashboard');
   }
 
@@ -716,11 +740,11 @@ function buildViewState() {
     isBalanceHidden: Boolean(appState?.preferences?.isBalanceHidden),
     planSubTab: PLAN_SUB_TABS.has(currentPlanSubTab) ? currentPlanSubTab : 'budgets',
     guardSubTab: currentGuardSubTab,
+    isIdleLockEnabled: isIdleLockEnabled(),
     currentRoute,
     authMeta: {
       username: getDisplayName(),
       email: currentUser?.email || '',
-      provider: 'Supabase Auth',
     },
   };
 }
@@ -759,19 +783,32 @@ async function handleSaveTransaction(payload, isEdit) {
         appState.transactions.unshift(updated);
       }
       appState.transactions = sortTransactionsDesc(appState.transactions);
-      showToast('Đã cập nhật giao dịch trên Cloud.', 'success');
+      showToast('Đã lưu thay đổi.', 'success');
     } else {
       const created = await createTransaction(payload, currentUser.id);
       appState.transactions = sortTransactionsDesc([created, ...appState.transactions]);
-      showToast('Đã ghi chép giao dịch mới lên Cloud.', 'success');
+      showToast('Đã lưu giao dịch.', 'success');
     }
 
     renderCurrentRouteView();
   } catch (error) {
-    const msg = formatApiError(error, 'Không thể lưu giao dịch lên Supabase.');
+    const msg = formatApiError(error, 'Không thể lưu giao dịch.');
     showToast({ title: 'Lỗi lưu giao dịch', message: msg, type: 'error', duration: 5000 });
     throw new Error(msg);
   }
+}
+
+/**
+ * Open the transaction form with shared confirm/delete handlers.
+ * @param {object | null} editingTx
+ * @param {object} [options={}]
+ */
+function showTransactionForm(editingTx = null, options = {}) {
+  activeTxModalController = openTransactionModal(buildViewState(), editingTx, handleSaveTransaction, {
+    ...options,
+    confirm: confirmAction,
+    onDelete: (tx) => buildViewCallbacks().onDeleteTransaction(tx),
+  });
 }
 
 /**
@@ -780,12 +817,14 @@ async function handleSaveTransaction(payload, isEdit) {
 function buildViewCallbacks() {
   return {
     onAddTransaction(options = {}) {
-      activeTxModalController = openTransactionModal(
-        buildViewState(),
-        null,
-        handleSaveTransaction,
-        options
-      );
+      showTransactionForm(null, options);
+    },
+
+    onOpenWallet(walletId) {
+      txFilterWalletId = walletId || 'all';
+      txFilterType = 'all';
+      txSearchQuery = '';
+      navigateTo('transactions');
     },
 
     async onQuickAddTransaction(parsedTx) {
@@ -906,24 +945,25 @@ function buildViewCallbacks() {
         (typeof txOrId === 'object' && txOrId !== null ? txOrId : null) ||
         appState.transactions.find((t) => t.id === targetId);
       if (!found) return;
-      activeTxModalController = openTransactionModal(buildViewState(), found, handleSaveTransaction);
+      showTransactionForm(found);
     },
 
     async onDeleteTransaction(txOrId) {
       const targetId = typeof txOrId === 'string' ? txOrId : txOrId?.id;
-      if (!targetId || !currentUser?.id) return;
+      if (!targetId || !currentUser?.id) return false;
       const confirmed = await confirmAction(
         'Xóa giao dịch?',
-        'Giao dịch đã xóa khỏi Cloud sẽ không thể khôi phục trừ khi bạn có bản sao lưu.',
+        'Giao dịch đã xóa không thể khôi phục, trừ khi bạn có bản sao lưu.',
         'Xóa'
       );
-      if (!confirmed) return;
+      if (!confirmed) return false;
 
       try {
         await deleteTransaction(targetId, currentUser.id);
         appState.transactions = appState.transactions.filter((t) => t.id !== targetId);
         showToast('Đã xóa giao dịch.', 'info');
         renderCurrentRouteView();
+        return true;
       } catch (error) {
         showToast({
           title: 'Lỗi xóa giao dịch',
@@ -931,6 +971,7 @@ function buildViewCallbacks() {
           type: 'error',
           duration: 5000,
         });
+        return false;
       }
     },
 
@@ -949,6 +990,7 @@ function buildViewCallbacks() {
         appState.profile = updatedProfile;
         appState.preferences.hideBalances = Boolean(updatedProfile.hideBalances);
         appState.preferences.isBalanceHidden = Boolean(updatedProfile.hideBalances);
+        renderPrivacyButton();
         renderCurrentRouteView();
       } catch (error) {
         showToast({
@@ -1263,9 +1305,9 @@ function buildViewCallbacks() {
         });
         await migrateLocalDataToSupabase(currentUser.id, { storage: memStorage });
         await reloadUserState({ rerenderShell: true });
-        showToast('Khôi phục và đồng bộ dữ liệu lên Cloud thành công.', 'success');
+        showToast('Khôi phục dữ liệu thành công.', 'success');
       } catch (error) {
-        const msg = formatApiError(error, 'Sai mật khẩu hoặc không thể khôi phục dữ liệu lên Cloud.');
+        const msg = formatApiError(error, 'Sai mật khẩu hoặc không thể khôi phục dữ liệu.');
         showToast({ title: 'Lỗi khôi phục dữ liệu', message: msg, type: 'error', duration: 5000 });
         throw new Error(msg);
       }
@@ -1325,7 +1367,7 @@ function buildViewCallbacks() {
       if (!currentUser?.id || !supabase) return;
       const confirmed = await confirmAction(
         'Đặt lại toàn bộ dữ liệu?',
-        'Tất cả giao dịch, ngân sách, mục tiêu và mục đích riêng trên Cloud sẽ bị xóa vĩnh viễn. Tài khoản đăng nhập, ví và danh mục mặc định vẫn được giữ nguyên.',
+        'Tất cả giao dịch, ngân sách, mục tiêu và mục đích riêng sẽ bị xóa vĩnh viễn. Tài khoản đăng nhập, ví và danh mục mặc định vẫn được giữ nguyên.',
         'Đặt lại ngay'
       );
       if (!confirmed) return;
@@ -1357,11 +1399,11 @@ function buildViewCallbacks() {
         }
 
         await reloadUserState({ rerenderShell: true });
-        showToast('Đã đặt lại dữ liệu tài chính trên Cloud về mặc định.', 'warning');
+        showToast('Đã đặt lại dữ liệu tài chính về mặc định.', 'warning');
       } catch (error) {
         showToast({
           title: 'Lỗi đặt lại dữ liệu',
-          message: formatApiError(error, 'Không thể đặt lại dữ liệu trên Supabase.'),
+          message: formatApiError(error, 'Không thể đặt lại dữ liệu.'),
           type: 'error',
           duration: 5000,
         });
@@ -1374,18 +1416,25 @@ function buildViewCallbacks() {
       } catch (error) {
         showToast({
           title: 'Lỗi tải lại dữ liệu',
-          message: formatApiError(error, 'Không thể làm mới dữ liệu từ Supabase.'),
+          message: formatApiError(error, 'Không thể làm mới dữ liệu.'),
           type: 'error',
           duration: 5000,
         });
       }
     },
 
-    async onLogout(options = {}) {
-      await performLogout({
-        noticeMessage: 'Đã đăng xuất tài khoản.',
-        alreadySignedOut: Boolean(options?.alreadySignedOut),
-      });
+    onToggleIdleLock() {
+      setIdleLockEnabled(!isIdleLockEnabled());
+      renderCurrentRouteView();
+    },
+
+    async onLogout() {
+      const confirmed = await confirmAction(
+        'Đăng xuất?',
+        'Bạn sẽ cần nhập lại mật khẩu để vào ứng dụng.',
+        'Đăng xuất'
+      );
+      if (confirmed) await performLogout();
     },
   };
 }
@@ -1397,354 +1446,195 @@ function buildViewCallbacks() {
  * @returns {string}
  */
 function formatVnd(amount, isHidden = false) {
-  if (isHidden) return '••••••';
-  return `${new Intl.NumberFormat('vi-VN').format(Math.round(Number(amount) || 0))} đ`;
+  return isHidden ? '••••••' : formatCurrencyVND(Math.round(Number(amount) || 0));
 }
 
 /**
- * Prune legacy sub-tabs rendered by plan.ui.js when displaying Plan (3 sub-tabs only)
- * or solo embedded sections (#guard/cooling and #me).
- * @param {HTMLElement} container
- * @param {'plan'|'solo'} mode
+ * Format a short decimal with Vietnamese separators (VD: 1,5).
+ * @param {number} value
+ * @returns {string}
  */
-function pruneLegacyPlanTabBar(container, mode) {
-  if (!container) return;
-  const tabAttrs = ['data-subtab', 'data-sub-tab', 'data-plan-tab', 'data-tab', 'data-plan-subtab'];
-  const knownTabs = new Set(['budgets', 'goals', 'purposes', 'cooling', 'settings']);
-  const matched = [];
-
-  container.querySelectorAll('button, a').forEach((el) => {
-    let val = '';
-    for (const attr of tabAttrs) {
-      const candidate = el.getAttribute(attr);
-      if (candidate && knownTabs.has(candidate.toLowerCase())) {
-        val = candidate.toLowerCase();
-        break;
-      }
-    }
-    if (val) {
-      matched.push({ el, val });
-    }
-  });
-
-  if (mode === 'solo') {
-    if (matched.length >= 2) {
-      const firstParent = matched[0].el.parentElement;
-      if (firstParent && matched.every((item) => item.el.parentElement === firstParent)) {
-        firstParent.classList.add('hidden');
-        return;
-      }
-    }
-    matched.forEach(({ el }) => el.classList.add('hidden'));
-    container.querySelectorAll('div, nav').forEach((bar) => {
-      const children = Array.from(bar.children).filter((c) => c.tagName === 'BUTTON' || c.tagName === 'A');
-      if (children.length >= 3) {
-        const joined = children.map((c) => c.textContent.trim()).join(' | ');
-        if (joined.includes('Ngân sách') && (joined.includes('Đóng băng') || joined.includes('Cài đặt'))) {
-          bar.classList.add('hidden');
-        }
-      }
-    });
-    return;
-  }
-
-  matched.forEach(({ el, val }) => {
-    if (val === 'cooling' || val === 'settings') {
-      el.classList.add('hidden');
-    }
-  });
-
-  container.querySelectorAll('div, nav').forEach((bar) => {
-    const children = Array.from(bar.children).filter((c) => c.tagName === 'BUTTON' || c.tagName === 'A');
-    if (children.length >= 4) {
-      const joined = children.map((c) => c.textContent.trim()).join(' | ');
-      if (joined.includes('Ngân sách')) {
-        children.forEach((btn) => {
-          const txt = btn.textContent.trim().toLowerCase();
-          if (txt.includes('đóng băng') || txt.includes('48h') || txt.includes('cài đặt')) {
-            btn.classList.add('hidden');
-          }
-        });
-      }
-    }
-  });
+function formatDecimal(value) {
+  return (Number(value) || 0).toLocaleString('vi-VN', { maximumFractionDigits: 1 });
 }
 
 /**
- * Render Dashboard with embedded Report section toggled via "Xem báo cáo" or #report.
- */
-function renderDashboardRouteView(viewRoot, viewState, callbacks) {
-  viewRoot.innerHTML = `
-    <div id="dashboard-main-slot"></div>
-    <section id="dashboard-report-section" class="mt-6 space-y-4">
-      <div class="bg-white border border-slate-200/80 rounded-[6px] p-4 flex flex-wrap items-center justify-between gap-3 shadow-card">
-        <div class="min-w-0">
-          <h2 class="text-[15px] font-bold text-slate-900">Báo cáo tài chính</h2>
-          <p class="text-[13px] text-slate-500">Phân tích dòng tiền và xu hướng chi tiêu ngay trong Tổng quan</p>
-        </div>
-        <button
-          type="button"
-          id="btn-toggle-dashboard-report"
-          class="min-h-[44px] h-11 px-4 rounded-[6px] text-[13px] font-semibold inline-flex items-center gap-2 active:scale-95 transition ${
-            isDashboardReportExpanded
-              ? 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-              : 'bg-indigo-600 hover:bg-indigo-700 text-white'
-          }"
-        >
-          <i data-lucide="${isDashboardReportExpanded ? 'chevron-up' : 'bar-chart-3'}" class="w-4 h-4"></i>
-          <span>${isDashboardReportExpanded ? 'Ẩn báo cáo' : 'Xem báo cáo'}</span>
-        </button>
-      </div>
-      <div id="dashboard-report-slot" class="${isDashboardReportExpanded ? '' : 'hidden'}"></div>
-    </section>
-  `;
-
-  const dashboardSlot = viewRoot.querySelector('#dashboard-main-slot');
-  const reportSlot = viewRoot.querySelector('#dashboard-report-slot');
-
-  if (dashboardSlot) {
-    renderDashboardView(dashboardSlot, viewState, callbacks);
-  }
-
-  if (isDashboardReportExpanded && reportSlot) {
-    renderReportView(reportSlot, viewState, callbacks);
-    if (shouldScrollToReport) {
-      shouldScrollToReport = false;
-      window.requestAnimationFrame(() => {
-        document.getElementById('dashboard-report-section')?.scrollIntoView({
-          behavior: 'smooth',
-          block: 'start',
-        });
-      });
-    }
-  }
-
-  viewRoot.querySelector('#btn-toggle-dashboard-report')?.addEventListener('click', () => {
-    if (isDashboardReportExpanded) {
-      isDashboardReportExpanded = false;
-      shouldScrollToReport = false;
-      if (window.location.hash === '#report') {
-        replaceHashSilently('#dashboard');
-      }
-    } else {
-      isDashboardReportExpanded = true;
-      shouldScrollToReport = true;
-    }
-    renderCurrentRouteView();
-  });
-}
-
-/**
- * Render dedicated Transactions route with month filter, search, summary, and edit/delete actions.
+ * Render dedicated Transactions route with month filter, search and tappable rows.
  */
 function renderTransactionsRouteView(viewRoot, viewState, callbacks) {
   const isHidden = Boolean(viewState.isBalanceHidden);
   const month = viewState.selectedMonth || getCurrentMonthKey(new Date());
-  const catMap = new Map((viewState.categories || []).map((c) => [c.id, c]));
-  const walletMap = new Map((viewState.wallets || []).map((w) => [w.id, w]));
+  const wallets = viewState.wallets || [];
+  const categoryMap = new Map((viewState.categories || []).map((c) => [c.id, c]));
+  const walletMap = new Map(wallets.map((w) => [w.id, w]));
   const purposeMap = new Map((viewState.purposes || []).map((p) => [p.id, p]));
+  if (txFilterWalletId !== 'all' && !walletMap.has(txFilterWalletId)) txFilterWalletId = 'all';
 
   const monthTxs = (viewState.transactions || []).filter((tx) =>
     String(tx?.date || tx?.txDate || '').startsWith(month)
   );
 
-  let totalIncome = 0;
-  let totalExpense = 0;
-  monthTxs.forEach((tx) => {
-    const amt = Number(tx?.amount) || 0;
-    if (tx?.type === 'income') totalIncome += amt;
-    else totalExpense += amt;
-  });
-
-  const query = txSearchQuery.trim().toLowerCase();
-  const filteredTxs = monthTxs.filter((tx) => {
-    if (txFilterType !== 'all' && tx?.type !== txFilterType) return false;
-    if (!query) return true;
-    const catName = String(catMap.get(tx.categoryId)?.name || tx.category?.name || '').toLowerCase();
-    const walletName = String(walletMap.get(tx.walletId)?.name || tx.wallet?.name || '').toLowerCase();
-    const purposeName = String(purposeMap.get(tx.purposeId)?.name || '').toLowerCase();
-    const note = String(tx.note || '').toLowerCase();
-    return (
-      note.includes(query) ||
-      catName.includes(query) ||
-      walletName.includes(query) ||
-      purposeName.includes(query)
-    );
-  });
-
-  const filterBtnClass = (active) =>
-    `min-h-[44px] px-3.5 rounded-[6px] text-[13px] font-semibold transition active:scale-95 ${
-      active
-        ? 'bg-emerald-600 text-white shadow-sm'
-        : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
-    }`;
-
-  const rowsHtml = filteredTxs
-    .map((tx) => {
-      const isIncome = tx.type === 'income';
-      const catName = catMap.get(tx.categoryId)?.name || tx.category?.name || (isIncome ? 'Thu nhập' : 'Chi tiêu');
-      const walletName = walletMap.get(tx.walletId)?.name || tx.wallet?.name || '';
-      const purpose = tx.purposeId ? purposeMap.get(tx.purposeId) : null;
-      const dateText = String(tx.date || tx.txDate || '').slice(0, 10);
-      const amountText = `${isIncome ? '+' : '-'}${formatVnd(tx.amount, isHidden)}`;
-
-      return `
-        <div class="bg-white border border-slate-200/80 rounded-[6px] p-3.5 flex items-center justify-between gap-3">
-          <div class="min-w-0 flex-1 space-y-1">
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="text-[15px] font-bold text-slate-900 truncate">${escapeHtml(catName)}</span>
-              ${
-                purpose
-                  ? `<span class="inline-flex items-center px-2 py-0.5 rounded-[6px] bg-indigo-50 text-indigo-700 text-[13px] font-medium">${escapeHtml(purpose.name)}</span>`
-                  : ''
-              }
-            </div>
-            ${
-              tx.note
-                ? `<p class="text-[13px] text-slate-600 truncate">${escapeHtml(tx.note)}</p>`
-                : ''
-            }
-            <p class="text-[13px] text-slate-500">
-              ${escapeHtml(dateText)}${walletName ? ` • ${escapeHtml(walletName)}` : ''}
-            </p>
-          </div>
-          <div class="flex items-center gap-1.5 shrink-0">
-            <span class="text-[15px] font-bold tabular-nums mr-1 ${
-              isIncome ? 'text-emerald-600' : 'text-rose-600'
-            }">${escapeHtml(amountText)}</span>
-            <button
-              type="button"
-              data-tx-edit="${escapeHtml(tx.id)}"
-              aria-label="Sửa giao dịch"
-              class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] border border-slate-200 text-slate-600 hover:bg-slate-50 active:scale-95 inline-flex items-center justify-center transition"
-            >
-              <i data-lucide="pencil" class="w-4 h-4"></i>
-            </button>
-            <button
-              type="button"
-              data-tx-delete="${escapeHtml(tx.id)}"
-              aria-label="Xóa giao dịch"
-              class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] border border-slate-200 text-rose-600 hover:bg-rose-50 active:scale-95 inline-flex items-center justify-center transition"
-            >
-              <i data-lucide="trash-2" class="w-4 h-4"></i>
-            </button>
-          </div>
-        </div>
-      `;
-    })
-    .join('');
+  const typeFilters = [
+    { id: 'all', label: 'Tất cả' },
+    { id: 'expense', label: 'Chi' },
+    { id: 'income', label: 'Thu' },
+  ];
 
   viewRoot.innerHTML = `
     <div class="space-y-4">
-      <div class="bg-white border border-slate-200/80 rounded-[6px] p-4 space-y-3 shadow-card">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 class="text-lg font-bold text-slate-900">Sổ giao dịch</h2>
-            <p class="text-[13px] text-slate-500">${monthTxs.length} giao dịch trong tháng ${escapeHtml(month)}</p>
-          </div>
-          <div class="flex items-center gap-2">
-            <input
-              type="month"
-              id="tx-month-input"
-              value="${escapeHtml(month)}"
-              class="min-h-[44px] px-3 rounded-[6px] border border-slate-200 bg-white text-[13px] font-semibold text-slate-700"
-            />
-            <button
-              type="button"
-              id="tx-add-btn"
-              class="min-h-[44px] px-4 rounded-[6px] bg-emerald-600 hover:bg-emerald-700 text-white text-[13px] font-semibold inline-flex items-center gap-1.5 active:scale-95 transition"
-            >
-              <i data-lucide="plus" class="w-4 h-4"></i>
-              <span>Thêm</span>
-            </button>
-          </div>
-        </div>
+      ${renderMonthSwitcherHtml(month)}
 
-        <div class="grid grid-cols-3 gap-2">
-          <div class="rounded-[6px] bg-emerald-50/70 border border-emerald-200/60 p-2.5">
-            <p class="text-[13px] text-emerald-700">Thu nhập</p>
-            <p class="text-[15px] font-bold text-emerald-700 tabular-nums">${escapeHtml(formatVnd(totalIncome, isHidden))}</p>
-          </div>
-          <div class="rounded-[6px] bg-rose-50/70 border border-rose-200/60 p-2.5">
-            <p class="text-[13px] text-rose-700">Chi tiêu</p>
-            <p class="text-[15px] font-bold text-rose-700 tabular-nums">${escapeHtml(formatVnd(totalExpense, isHidden))}</p>
-          </div>
-          <div class="rounded-[6px] bg-slate-50 border border-slate-200/80 p-2.5">
-            <p class="text-[13px] text-slate-600">Chênh lệch</p>
-            <p class="text-[15px] font-bold text-slate-900 tabular-nums">${escapeHtml(formatVnd(totalIncome - totalExpense, isHidden))}</p>
-          </div>
-        </div>
+      <section id="tx-summary" class="grid grid-cols-2 divide-x divide-slate-100 bg-white border border-slate-200/80 rounded-[6px] shadow-card"></section>
 
-        <div class="flex flex-wrap items-center gap-2">
-          <button type="button" data-tx-filter="all" class="${filterBtnClass(txFilterType === 'all')}">Tất cả</button>
-          <button type="button" data-tx-filter="expense" class="${filterBtnClass(txFilterType === 'expense')}">Chi tiêu</button>
-          <button type="button" data-tx-filter="income" class="${filterBtnClass(txFilterType === 'income')}">Thu nhập</button>
+      <section class="space-y-2">
+        <div class="relative">
+          <i data-lucide="search" class="w-5 h-5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
           <input
             type="search"
             id="tx-search-input"
             value="${escapeHtml(txSearchQuery)}"
-            placeholder="Tìm ghi chú, danh mục, ví..."
-            class="flex-1 min-w-[180px] min-h-[44px] px-3 rounded-[6px] border border-slate-200 text-[15px] text-slate-800 placeholder:text-slate-400"
+            placeholder="Tìm ghi chú, danh mục, số tiền"
+            aria-label="Tìm giao dịch"
+            class="w-full min-h-[44px] h-11 pl-10 pr-3 rounded-[6px] border border-slate-200 bg-white text-base text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
           />
         </div>
-      </div>
+        <div class="flex items-center gap-2">
+          <div class="flex-1 min-w-0 grid grid-cols-3 gap-1 p-1 bg-slate-200/70 rounded-[6px]" role="group" aria-label="Lọc theo loại">
+            ${typeFilters
+              .map(
+                (f) => `<button type="button" data-tx-filter="${f.id}" class="min-h-[44px] rounded-[6px] text-[15px] font-semibold whitespace-nowrap transition"></button>`
+              )
+              .join('')}
+          </div>
+          ${
+            wallets.length > 1
+              ? `<select id="tx-wallet-filter" aria-label="Lọc theo ví" class="w-[40%] min-w-0 h-[52px] px-2.5 rounded-[6px] border border-slate-200 bg-white text-base font-medium text-slate-700 truncate focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600">
+                  <option value="all">Mọi ví</option>
+                  ${wallets
+                    .map(
+                      (w) =>
+                        `<option value="${escapeHtml(w.id)}" ${w.id === txFilterWalletId ? 'selected' : ''}>${escapeHtml(w.name)}</option>`
+                    )
+                    .join('')}
+                </select>`
+              : ''
+          }
+        </div>
+      </section>
 
-      ${
-        filteredTxs.length > 0
-          ? `<div class="space-y-2.5">${rowsHtml}</div>`
-          : `<div class="bg-white border border-slate-200/80 rounded-[6px] p-6 text-center space-y-3">
-              <p class="text-[15px] font-semibold text-slate-700">Chưa có giao dịch phù hợp</p>
-              <p class="text-[13px] text-slate-500">Thử đổi bộ lọc hoặc thêm giao dịch mới cho tháng ${escapeHtml(month)}.</p>
-              <button
-                type="button"
-                id="tx-empty-add-btn"
-                class="min-h-[44px] px-4 rounded-[6px] bg-emerald-600 hover:bg-emerald-700 text-white text-[13px] font-semibold inline-flex items-center gap-1.5 active:scale-95 transition"
-              >
-                <i data-lucide="plus" class="w-4 h-4"></i>
-                <span>Ghi giao dịch đầu tiên</span>
-              </button>
-            </div>`
-      }
+      <div id="tx-list-root" class="space-y-4" aria-live="polite"></div>
     </div>
   `;
 
-  viewRoot.querySelector('#tx-month-input')?.addEventListener('change', (e) => {
-    callbacks.onMonthChange(e.target.value);
-  });
-  viewRoot.querySelector('#tx-add-btn')?.addEventListener('click', () => {
-    callbacks.onAddTransaction();
-  });
-  viewRoot.querySelector('#tx-empty-add-btn')?.addEventListener('click', () => {
-    callbacks.onAddTransaction();
-  });
+  const listRoot = viewRoot.querySelector('#tx-list-root');
+  const summaryRoot = viewRoot.querySelector('#tx-summary');
+  const searchInput = viewRoot.querySelector('#tx-search-input');
+  const walletSelect = viewRoot.querySelector('#tx-wallet-filter');
+
+  // Chỉ vẽ lại danh sách, giữ nguyên ô tìm kiếm để bộ gõ tiếng Việt không bị ngắt.
+  const renderList = () => {
+    viewRoot.querySelectorAll('[data-tx-filter]').forEach((btn) => {
+      const id = btn.getAttribute('data-tx-filter');
+      const active = id === txFilterType;
+      btn.textContent = typeFilters.find((f) => f.id === id)?.label || '';
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      ['bg-white', 'text-emerald-700', 'shadow-sm'].forEach((cls) => btn.classList.toggle(cls, active));
+      btn.classList.toggle('text-slate-600', !active);
+    });
+
+    const walletTxs = monthTxs.filter(
+      (tx) => txFilterWalletId === 'all' || (tx.walletId ?? tx.wallet?.id) === txFilterWalletId
+    );
+    const sumOf = (type) =>
+      walletTxs.reduce((sum, tx) => (tx.type === type ? sum + (Number(tx.amount) || 0) : sum), 0);
+    const income = sumOf('income');
+    const expense = sumOf('expense');
+    const net = income - expense;
+    const cell = (label, value, tone) => `
+      <div class="px-3 py-3 min-w-0">
+        <p class="text-[13px] text-slate-600">${label}</p>
+        <p class="mt-0.5 text-[clamp(0.95rem,4.4vw,1.125rem)] font-bold tabular-nums whitespace-nowrap ${tone}">${escapeHtml(formatVnd(value, isHidden))}</p>
+      </div>`;
+    summaryRoot.innerHTML = `
+      ${cell('Thu', income, 'text-emerald-700')}
+      ${cell('Chi', expense, 'text-slate-900')}
+      <p class="col-span-2 !border-l-0 border-t border-slate-100 px-3 py-2.5 text-[13px] text-slate-600">
+        ${net >= 0 ? 'Còn lại' : 'Chi vượt thu'} <b class="font-bold tabular-nums ${net >= 0 ? 'text-slate-900' : 'text-rose-600'}">${escapeHtml(formatVnd(Math.abs(net), isHidden))}</b>
+      </p>`;
+
+    const query = normalizeSearchText(txSearchQuery.trim());
+    const digits = txSearchQuery.replace(/[^\d]/g, '');
+    const filtered = walletTxs.filter((tx) => {
+      if (txFilterType !== 'all' && tx.type !== txFilterType) return false;
+      if (!query) return true;
+      const haystack = normalizeSearchText(
+        [
+          tx.note,
+          resolveCategory(tx.categoryId ?? tx.category, categoryMap, tx.type).name,
+          resolveWallet(tx.walletId ?? tx.wallet, walletMap).name,
+          purposeMap.get(tx.purposeId)?.name,
+        ]
+          .filter(Boolean)
+          .join(' ')
+      );
+      return haystack.includes(query) || (digits.length >= 2 && String(tx.amount ?? '').includes(digits));
+    });
+
+    const hasFilter = Boolean(query) || txFilterType !== 'all' || txFilterWalletId !== 'all';
+    listRoot.innerHTML = filtered.length
+      ? renderTransactionGroupsHtml(filtered, { categoryMap, walletMap, purposeMap, isHidden })
+      : `<div class="bg-white border border-dashed border-slate-300 rounded-[6px] p-6 text-center space-y-3">
+          <div class="space-y-1">
+            <p class="text-base font-bold text-slate-800">${hasFilter ? 'Không tìm thấy giao dịch' : 'Tháng này chưa có giao dịch'}</p>
+            <p class="text-[15px] text-slate-600">${hasFilter ? 'Thử từ khóa khác hoặc bỏ bộ lọc.' : 'Bấm nút bên dưới để ghi khoản đầu tiên.'}</p>
+          </div>
+          <button
+            type="button"
+            data-tx-empty="${hasFilter ? 'reset' : 'add'}"
+            class="min-h-[44px] h-11 px-4 rounded-[6px] text-[15px] font-semibold active:scale-95 transition ${
+              hasFilter ? 'bg-slate-100 text-slate-800' : 'bg-emerald-700 text-white'
+            }"
+          >${hasFilter ? 'Bỏ bộ lọc' : 'Thêm giao dịch'}</button>
+        </div>`;
+    window.lucide?.createIcons();
+  };
+
+  bindMonthSwitcher(viewRoot, month, callbacks.onMonthChange);
   viewRoot.querySelectorAll('[data-tx-filter]').forEach((btn) => {
     btn.addEventListener('click', () => {
       txFilterType = btn.getAttribute('data-tx-filter') || 'all';
-      renderCurrentRouteView();
+      renderList();
     });
   });
-  viewRoot.querySelector('#tx-search-input')?.addEventListener('input', (e) => {
-    txSearchQuery = e.target.value || '';
-    const cursorPos = e.target.selectionStart;
-    renderCurrentRouteView();
-    const nextInput = document.getElementById('tx-search-input');
-    if (nextInput) {
-      nextInput.focus();
-      if (typeof cursorPos === 'number') {
-        nextInput.setSelectionRange(cursorPos, cursorPos);
-      }
+  walletSelect?.addEventListener('change', () => {
+    txFilterWalletId = walletSelect.value || 'all';
+    renderList();
+  });
+  searchInput?.addEventListener('input', () => {
+    txSearchQuery = searchInput.value || '';
+    renderList();
+  });
+  listRoot.addEventListener('click', (event) => {
+    const row = event.target.closest('[data-tx-open]');
+    if (row) {
+      callbacks.onEditTransaction(row.getAttribute('data-tx-open'));
+      return;
     }
+    const emptyBtn = event.target.closest('[data-tx-empty]');
+    if (!emptyBtn) return;
+    if (emptyBtn.getAttribute('data-tx-empty') === 'add') {
+      callbacks.onAddTransaction();
+      return;
+    }
+    txFilterType = 'all';
+    txFilterWalletId = 'all';
+    txSearchQuery = '';
+    if (searchInput) searchInput.value = '';
+    if (walletSelect) walletSelect.value = 'all';
+    renderList();
   });
-  viewRoot.querySelectorAll('[data-tx-edit]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      callbacks.onEditTransaction(btn.getAttribute('data-tx-edit'));
-    });
-  });
-  viewRoot.querySelectorAll('[data-tx-delete]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      callbacks.onDeleteTransaction(btn.getAttribute('data-tx-delete'));
-    });
-  });
+
+  renderList();
 }
 
 /**
@@ -1754,7 +1644,6 @@ function renderPlanRouteView(viewRoot, viewState, callbacks) {
   const safeSubTab = PLAN_SUB_TABS.has(currentPlanSubTab) ? currentPlanSubTab : 'budgets';
   currentPlanSubTab = safeSubTab;
   renderPlanAndSettingsView(viewRoot, { ...viewState, planSubTab: safeSubTab }, callbacks);
-  pruneLegacyPlanTabBar(viewRoot, 'plan');
 }
 
 /**
@@ -1763,19 +1652,15 @@ function renderPlanRouteView(viewRoot, viewState, callbacks) {
 function renderGuardRouteView(viewRoot, viewState, callbacks) {
   const sub = GUARD_SUB_TABS.has(currentGuardSubTab) ? currentGuardSubTab : 'cooling';
   currentGuardSubTab = sub;
-  const isHidden = Boolean(viewState.isBalanceHidden);
-  const hourlyWage = Number(viewState.hourlyWage) || PSYCHOLOGY_DEFAULTS.DEFAULT_HOURLY_WAGE;
-  const month = viewState.selectedMonth || getCurrentMonthKey(new Date());
-
   const guardTabs = [
-    { id: 'cooling', icon: 'snowflake', label: 'Đóng băng' },
-    { id: 'radar', icon: 'radar', label: 'Radar chi' },
-    { id: 'price', icon: 'clock', label: 'Giá theo giờ' },
+    { id: 'cooling', label: 'Đóng băng' },
+    { id: 'radar', label: 'Cảnh báo' },
+    { id: 'price', label: 'Giờ công' },
   ];
 
   viewRoot.innerHTML = `
     <div class="space-y-4">
-      <div class="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-[6px]" role="tablist" aria-label="Công cụ kiểm soát">
+      <div class="grid grid-cols-3 gap-1 p-1 bg-slate-200/70 rounded-[6px]" role="tablist" aria-label="Công cụ kiểm soát">
         ${guardTabs
           .map(
             (tab) => `
@@ -1784,15 +1669,10 @@ function renderGuardRouteView(viewRoot, viewState, callbacks) {
               role="tab"
               aria-selected="${sub === tab.id ? 'true' : 'false'}"
               data-guard-tab="${tab.id}"
-              class="min-h-[44px] px-2 rounded-[6px] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 transition active:scale-95 ${
-                sub === tab.id
-                  ? 'bg-white text-indigo-600 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+              class="min-h-[44px] px-1 rounded-[6px] text-[15px] font-semibold whitespace-nowrap transition active:scale-95 ${
+                sub === tab.id ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
               }"
-            >
-              <i data-lucide="${tab.icon}" class="w-4 h-4 shrink-0"></i>
-              <span class="truncate">${tab.label}</span>
-            </button>`
+            >${tab.label}</button>`
           )
           .join('')}
       </div>
@@ -1801,387 +1681,284 @@ function renderGuardRouteView(viewRoot, viewState, callbacks) {
   `;
 
   viewRoot.querySelectorAll('[data-guard-tab]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const nextSub = btn.getAttribute('data-guard-tab');
-      if (nextSub) navigateTo('guard', nextSub);
-    });
+    btn.addEventListener('click', () => navigateTo('guard', btn.getAttribute('data-guard-tab')));
   });
 
   const subRoot = viewRoot.querySelector('#guard-subview-root');
-  if (!subRoot) return;
-
   if (sub === 'cooling') {
     renderPlanAndSettingsView(subRoot, { ...viewState, planSubTab: 'cooling' }, callbacks);
-    pruneLegacyPlanTabBar(subRoot, 'solo');
-    return;
+  } else if (sub === 'radar') {
+    renderGuardRadarView(subRoot, viewState, callbacks);
+  } else {
+    renderGuardPriceView(subRoot, viewState, callbacks);
   }
+}
 
-  if (sub === 'radar') {
-    const expenses = (viewState.transactions || []).filter(
-      (tx) => tx?.type === 'expense' && String(tx?.date || tx?.txDate || '').startsWith(month)
-    );
-    const totalExpense = expenses.reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
-    const totalHours = hourlyWage > 0 ? totalExpense / hourlyWage : 0;
-    const savedItems = (viewState.coolingVault || []).filter(
-      (item) => item?.status === COOLING_STATUSES.CANCELLED_SAVED
-    );
-    const savedAmount = savedItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+/**
+ * Guard > Cảnh báo: spending pressure of the selected month.
+ */
+function renderGuardRadarView(subRoot, viewState, callbacks) {
+  const isHidden = Boolean(viewState.isBalanceHidden);
+  const hourlyWage = Number(viewState.hourlyWage) || PSYCHOLOGY_DEFAULTS.DEFAULT_HOURLY_WAGE;
+  const month = viewState.selectedMonth || getCurrentMonthKey(new Date());
+  const categoryMap = new Map((viewState.categories || []).map((c) => [c.id, c]));
+  const walletMap = new Map((viewState.wallets || []).map((w) => [w.id, w]));
+  const purposeMap = new Map((viewState.purposes || []).map((p) => [p.id, p]));
 
-    const catMap = new Map((viewState.categories || []).map((c) => [c.id, c.name]));
-    const spentByCat = new Map();
-    expenses.forEach((tx) => {
-      const cid = tx.categoryId;
-      spentByCat.set(cid, (spentByCat.get(cid) || 0) + (Number(tx.amount) || 0));
-    });
+  const expenses = (viewState.transactions || []).filter(
+    (tx) => tx?.type === 'expense' && String(tx?.date || tx?.txDate || '').startsWith(month)
+  );
+  const totalExpense = expenses.reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+  const savedItems = (viewState.coolingVault || []).filter(
+    (item) => item?.status === COOLING_STATUSES.CANCELLED_SAVED
+  );
+  const savedAmount = savedItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
 
-    const budgetAlerts = (viewState.budgets || [])
-      .filter((b) => !b.monthKey || b.monthKey === month)
-      .map((b) => {
-        const limit = Number(b.limitAmount ?? b.limit) || 0;
-        const spent = spentByCat.get(b.categoryId) || 0;
-        const ratio = limit > 0 ? spent / limit : 0;
-        return {
-          name: catMap.get(b.categoryId) || b.categoryId || 'Danh mục',
-          limit,
-          spent,
-          ratio,
-        };
-      })
-      .filter((item) => item.limit > 0 && item.ratio >= 0.8)
-      .sort((a, b) => b.ratio - a.ratio);
+  const spentByCat = new Map();
+  expenses.forEach((tx) => {
+    spentByCat.set(tx.categoryId, (spentByCat.get(tx.categoryId) || 0) + (Number(tx.amount) || 0));
+  });
+  const monthBudgets = (viewState.budgets || []).filter((b) => !b.monthKey || b.monthKey === month);
+  const budgetAlerts = monthBudgets
+    .map((b) => {
+      const limit = Number(b.limitAmount ?? b.limit) || 0;
+      const spent = spentByCat.get(b.categoryId) || 0;
+      return {
+        name: resolveCategory(b.categoryId, categoryMap, 'expense').name,
+        limit,
+        spent,
+        ratio: limit > 0 ? spent / limit : 0,
+      };
+    })
+    .filter((item) => item.ratio >= 0.8)
+    .sort((a, b) => b.ratio - a.ratio);
+  const topExpenses = [...expenses]
+    .sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0))
+    .slice(0, 5);
 
-    const topExpenses = [...expenses]
-      .sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0))
-      .slice(0, 5);
-
-    subRoot.innerHTML = `
-      <div class="space-y-4">
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div class="bg-white border border-slate-200/80 rounded-[6px] p-4">
-            <p class="text-[13px] text-slate-500">Tổng chi tháng ${escapeHtml(month)}</p>
-            <p class="text-lg font-bold text-rose-600 tabular-nums mt-1">${escapeHtml(formatVnd(totalExpense, isHidden))}</p>
-            <p class="text-[13px] text-slate-500 mt-1">≈ ${totalHours.toFixed(1)} giờ công</p>
+  const alertsHtml = budgetAlerts
+    .map((a) => {
+      const over = a.ratio >= 1;
+      return `
+        <div class="p-3.5 rounded-[6px] border ${over ? 'bg-rose-50 border-rose-200' : 'bg-amber-50 border-amber-200'} flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <p class="text-[15px] font-semibold text-slate-900 truncate">${escapeHtml(a.name)}</p>
+            <p class="text-[13px] text-slate-600 tabular-nums">${escapeHtml(formatVnd(a.spent, isHidden))} / ${escapeHtml(formatVnd(a.limit, isHidden))}</p>
           </div>
-          <div class="bg-white border border-slate-200/80 rounded-[6px] p-4">
-            <p class="text-[13px] text-slate-500">Số khoản chi tiêu</p>
-            <p class="text-lg font-bold text-slate-900 tabular-nums mt-1">${expenses.length} giao dịch</p>
-            <p class="text-[13px] text-slate-500 mt-1">Theo dõi mật độ chi</p>
-          </div>
-          <div class="bg-white border border-slate-200/80 rounded-[6px] p-4">
-            <p class="text-[13px] text-slate-500">Đã kiềm chế được</p>
-            <p class="text-lg font-bold text-emerald-600 tabular-nums mt-1">${escapeHtml(formatVnd(savedAmount, isHidden))}</p>
-            <p class="text-[13px] text-slate-500 mt-1">${savedItems.length} lần hoãn mua</p>
-          </div>
-        </div>
-
-        <div class="bg-white border border-slate-200/80 rounded-[6px] p-4 space-y-3">
-          <div class="flex items-center justify-between gap-2">
-            <h3 class="text-[15px] font-bold text-slate-900">Cảnh báo ngân sách (>= 80%)</h3>
-            <button
-              type="button"
-              id="radar-open-cooling"
-              class="min-h-[44px] px-3.5 rounded-[6px] bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[13px] font-semibold transition"
-            >
-              Mở kho đóng băng 48h
-            </button>
-          </div>
-          ${
-            budgetAlerts.length > 0
-              ? budgetAlerts
-                  .map((a) => {
-                    const pct = Math.round(a.ratio * 100);
-                    const over = a.ratio >= 1;
-                    return `
-                      <div class="p-3 rounded-[6px] border ${
-                        over ? 'bg-rose-50 border-rose-200' : 'bg-amber-50 border-amber-200'
-                      } flex items-center justify-between gap-3">
-                        <div class="min-w-0">
-                          <p class="text-[15px] font-semibold text-slate-900 truncate">${escapeHtml(a.name)}</p>
-                          <p class="text-[13px] text-slate-600">Đã chi ${escapeHtml(formatVnd(a.spent, isHidden))} / ${escapeHtml(formatVnd(a.limit, isHidden))}</p>
-                        </div>
-                        <span class="px-2.5 py-1 rounded-[6px] text-[13px] font-bold ${
-                          over ? 'bg-rose-600 text-white' : 'bg-amber-500 text-white'
-                        }">${pct}%</span>
-                      </div>`;
-                  })
-                  .join('')
-              : `<p class="text-[13px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-[6px] p-3">Các danh mục ngân sách trong tháng đang ở ngưỡng an toàn.</p>`
-          }
-        </div>
-
-        <div class="bg-white border border-slate-200/80 rounded-[6px] p-4 space-y-3">
-          <h3 class="text-[15px] font-bold text-slate-900">Top chi tiêu tác động lớn</h3>
-          ${
-            topExpenses.length > 0
-              ? topExpenses
-                  .map((tx) => {
-                    const amt = Number(tx.amount) || 0;
-                    const hrs = hourlyWage > 0 ? amt / hourlyWage : 0;
-                    const name = catMap.get(tx.categoryId) || tx.category?.name || 'Chi tiêu';
-                    return `
-                      <div class="flex items-center justify-between gap-3 py-2 border-b border-slate-100 last:border-b-0">
-                        <div class="min-w-0">
-                          <p class="text-[15px] font-semibold text-slate-800 truncate">${escapeHtml(name)}${tx.note ? ` — ${escapeHtml(tx.note)}` : ''}</p>
-                          <p class="text-[13px] text-slate-500">${escapeHtml(String(tx.date || tx.txDate || '').slice(0, 10))}</p>
-                        </div>
-                        <div class="text-right shrink-0">
-                          <p class="text-[15px] font-bold text-rose-600 tabular-nums">${escapeHtml(formatVnd(amt, isHidden))}</p>
-                          <p class="text-[13px] text-slate-500">${hrs.toFixed(1)} giờ công</p>
-                        </div>
-                      </div>`;
-                  })
-                  .join('')
-              : `<p class="text-[13px] text-slate-500">Chưa có khoản chi tiêu nào trong tháng ${escapeHtml(month)}.</p>`
-          }
-        </div>
-      </div>
-    `;
-
-    subRoot.querySelector('#radar-open-cooling')?.addEventListener('click', () => {
-      navigateTo('guard', 'cooling');
-    });
-    return;
-  }
-
-  // sub === 'price'
-  const parsedAmount = Math.max(0, Number(String(priceCalcAmount).replace(/[^\d]/g, '')) || 0);
-  const workHours = hourlyWage > 0 ? parsedAmount / hourlyWage : 0;
-  const workDays = workHours / 8;
-  const monthPct = (workHours / 160) * 100;
-  const advice =
-    parsedAmount <= 0
-      ? { cls: 'bg-slate-50 border-slate-200 text-slate-600', text: 'Nhập giá món đồ để quy đổi ra thời gian lao động của bạn.' }
-      : workHours < 2
-        ? { cls: 'bg-emerald-50 border-emerald-200 text-emerald-800', text: 'Tác động nhẹ (< 2 giờ công). Nếu cần thiết và đúng ngân sách, bạn có thể cân nhắc mua.' }
-        : workHours < 8
-          ? { cls: 'bg-amber-50 border-amber-200 text-amber-800', text: 'Cần cân nhắc (2–8 giờ công). Hãy kiểm tra mục tiêu và ngân sách trước khi chốt đơn.' }
-          : { cls: 'bg-rose-50 border-rose-200 text-rose-800', text: 'Chi phí cao (>= 1 ngày công). Khuyến nghị đưa vào Kho đóng băng 48 giờ để tránh mua bốc đồng.' };
+          <span class="shrink-0 text-lg font-bold tabular-nums ${over ? 'text-rose-700' : 'text-amber-800'}">${Math.round(a.ratio * 100)}%</span>
+        </div>`;
+    })
+    .join('');
 
   subRoot.innerHTML = `
     <div class="space-y-4">
-      <div class="bg-white border border-slate-200/80 rounded-[6px] p-4 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 class="text-[15px] font-bold text-slate-900">Mức thu nhập theo giờ</h3>
-            <p class="text-[13px] text-slate-500">Hiện tại: <span class="font-bold text-slate-800">${escapeHtml(formatVnd(hourlyWage, false))}/giờ</span></p>
-          </div>
-          <form id="guard-wage-form" class="flex items-center gap-2">
-            <input
-              type="number"
-              id="guard-wage-input"
-              min="1000"
-              step="1000"
-              value="${escapeHtml(hourlyWage)}"
-              class="w-36 min-h-[44px] px-3 rounded-[6px] border border-slate-200 text-[15px] font-semibold text-slate-800"
-              aria-label="Lương theo giờ (VND)"
-            />
-            <button
-              type="submit"
-              class="min-h-[44px] px-4 rounded-[6px] bg-slate-900 hover:bg-slate-800 text-white text-[13px] font-semibold active:scale-95 transition"
-            >
-              Lưu
-            </button>
-          </form>
-        </div>
-      </div>
+      ${renderMonthSwitcherHtml(month)}
 
-      <div class="bg-white border border-slate-200/80 rounded-[6px] p-4 space-y-4">
-        <h3 class="text-[15px] font-bold text-slate-900">Quy đổi giá món đồ sang giờ làm việc</h3>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <input
-            type="text"
-            id="price-calc-label"
-            value="${escapeHtml(priceCalcLabel)}"
-            placeholder="Tên món đồ (VD: Tai nghe mới)"
-            class="min-h-[44px] px-3 rounded-[6px] border border-slate-200 text-[15px] text-slate-800"
-          />
-          <input
-            type="number"
-            id="price-calc-amount"
-            min="0"
-            step="1000"
-            value="${escapeHtml(priceCalcAmount)}"
-            placeholder="Giá tiền (VND)"
-            class="min-h-[44px] px-3 rounded-[6px] border border-slate-200 text-[15px] font-semibold text-slate-800"
-          />
+      <section class="bg-white border border-slate-200/80 rounded-[6px] shadow-card divide-y divide-slate-100">
+        <div class="p-4">
+          <p class="text-[13px] text-slate-600">Tổng chi trong tháng</p>
+          <p class="mt-0.5 text-2xl font-extrabold tracking-tight text-slate-900 tabular-nums">${escapeHtml(formatVnd(totalExpense, isHidden))}</p>
+          <p class="mt-1 text-[13px] text-slate-600">${expenses.length} khoản chi${isHidden ? '' : `, tương đương ${formatDecimal(totalExpense / hourlyWage)} giờ làm việc`}</p>
         </div>
+        <div class="px-4 py-3 flex items-center justify-between gap-3 text-[15px]">
+          <span class="min-w-0 text-slate-700">Đã kiềm chế ${savedItems.length} lần</span>
+          <b class="shrink-0 font-bold text-emerald-700 tabular-nums">${escapeHtml(formatVnd(savedAmount, isHidden))}</b>
+        </div>
+      </section>
 
-        <div class="flex flex-wrap gap-2">
-          ${[
-            { label: '200k', value: 200000 },
-            { label: '500k', value: 500000 },
-            { label: '1 triệu', value: 1000000 },
-            { label: '5 triệu', value: 5000000 },
-          ]
-            .map(
-              (preset) => `
-              <button
-                type="button"
-                data-price-preset="${preset.value}"
-                class="min-h-[44px] px-3.5 rounded-[6px] border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[13px] font-semibold text-slate-700 active:scale-95 transition"
-              >
-                ${preset.label}
-              </button>`
-            )
-            .join('')}
-        </div>
+      <section class="space-y-2">
+        <h2 class="text-base font-bold text-slate-900">Ngân sách sắp hết</h2>
+        ${
+          alertsHtml ||
+          (monthBudgets.length
+            ? '<p class="text-[15px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-[6px] p-3.5">Chưa danh mục nào dùng quá 80% ngân sách.</p>'
+            : `<button type="button" data-radar-budget class="w-full min-h-[44px] text-left text-[15px] text-slate-700 bg-white border border-dashed border-slate-300 rounded-[6px] p-3.5">Tháng này chưa có ngân sách. <b class="font-semibold text-emerald-700">Đặt ngân sách</b></button>`)
+        }
+      </section>
 
-        <div class="grid grid-cols-3 gap-2">
-          <div class="rounded-[6px] bg-indigo-50 border border-indigo-200/80 p-3">
-            <p class="text-[13px] text-indigo-700">Số giờ làm</p>
-            <p id="price-out-hours" class="text-lg font-bold text-indigo-700 tabular-nums">${workHours.toFixed(1)} giờ</p>
-          </div>
-          <div class="rounded-[6px] bg-slate-50 border border-slate-200/80 p-3">
-            <p class="text-[13px] text-slate-600">Ngày công (8h)</p>
-            <p id="price-out-days" class="text-lg font-bold text-slate-900 tabular-nums">${workDays.toFixed(1)} ngày</p>
-          </div>
-          <div class="rounded-[6px] bg-slate-50 border border-slate-200/80 p-3">
-            <p class="text-[13px] text-slate-600">% tháng (160h)</p>
-            <p id="price-out-pct" class="text-lg font-bold text-slate-900 tabular-nums">${monthPct.toFixed(1)}%</p>
-          </div>
-        </div>
-
-        <div id="price-out-advice" class="rounded-[6px] border p-3 text-[13px] leading-relaxed ${advice.cls}">
-          ${escapeHtml(advice.text)}
-        </div>
-
-        <div class="flex flex-wrap gap-2">
-          <button
-            type="button"
-            id="price-go-cooling"
-            class="min-h-[44px] px-4 rounded-[6px] bg-indigo-600 hover:bg-indigo-700 text-white text-[13px] font-semibold active:scale-95 transition"
-          >
-            Vào kho đóng băng 48h
-          </button>
-          <button
-            type="button"
-            id="price-add-tx"
-            class="min-h-[44px] px-4 rounded-[6px] border border-slate-200 hover:bg-slate-50 text-slate-700 text-[13px] font-semibold active:scale-95 transition"
-          >
-            Ghi giao dịch
-          </button>
-        </div>
-      </div>
+      <section class="space-y-2">
+        <h2 class="text-base font-bold text-slate-900">Khoản chi lớn nhất</h2>
+        ${
+          topExpenses.length
+            ? renderRecentTransactionsHtml(topExpenses, { categoryMap, walletMap, purposeMap, isHidden })
+            : '<p class="text-[15px] text-slate-600 bg-white border border-dashed border-slate-300 rounded-[6px] p-3.5">Tháng này chưa có khoản chi nào.</p>'
+        }
+      </section>
     </div>
   `;
 
-  subRoot.querySelector('#guard-wage-form')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const val = Number(subRoot.querySelector('#guard-wage-input')?.value);
-    if (!Number.isFinite(val) || val <= 0) {
-      showToast('Vui lòng nhập mức thu nhập theo giờ hợp lệ.', 'warning');
-      return;
-    }
-    await callbacks.onSaveHourlyWage(val);
-  });
-
-  subRoot.querySelector('#price-calc-label')?.addEventListener('input', (e) => {
-    priceCalcLabel = e.target.value || '';
-  });
-
-  const updatePriceOutputs = () => {
-    const amt = Math.max(0, Number(String(priceCalcAmount).replace(/[^\d]/g, '')) || 0);
-    const hrs = hourlyWage > 0 ? amt / hourlyWage : 0;
-    const days = hrs / 8;
-    const pct = (hrs / 160) * 100;
-    const adv =
-      amt <= 0
-        ? { cls: 'bg-slate-50 border-slate-200 text-slate-600', text: 'Nhập giá món đồ để quy đổi ra thời gian lao động của bạn.' }
-        : hrs < 2
-          ? { cls: 'bg-emerald-50 border-emerald-200 text-emerald-800', text: 'Tác động nhẹ (< 2 giờ công). Nếu cần thiết và đúng ngân sách, bạn có thể cân nhắc mua.' }
-          : hrs < 8
-            ? { cls: 'bg-amber-50 border-amber-200 text-amber-800', text: 'Cần cân nhắc (2–8 giờ công). Hãy kiểm tra mục tiêu và ngân sách trước khi chốt đơn.' }
-            : { cls: 'bg-rose-50 border-rose-200 text-rose-800', text: 'Chi phí cao (>= 1 ngày công). Khuyến nghị đưa vào Kho đóng băng 48 giờ để tránh mua bốc đồng.' };
-
-    const hoursEl = subRoot.querySelector('#price-out-hours');
-    const daysEl = subRoot.querySelector('#price-out-days');
-    const pctEl = subRoot.querySelector('#price-out-pct');
-    const advEl = subRoot.querySelector('#price-out-advice');
-    if (hoursEl) hoursEl.textContent = `${hrs.toFixed(1)} giờ`;
-    if (daysEl) daysEl.textContent = `${days.toFixed(1)} ngày`;
-    if (pctEl) pctEl.textContent = `${pct.toFixed(1)}%`;
-    if (advEl) {
-      advEl.className = `rounded-[6px] border p-3 text-[13px] leading-relaxed ${adv.cls}`;
-      advEl.textContent = adv.text;
-    }
-  };
-
-  subRoot.querySelector('#price-calc-amount')?.addEventListener('input', (e) => {
-    priceCalcAmount = e.target.value || '';
-    updatePriceOutputs();
-  });
-
-  subRoot.querySelectorAll('[data-price-preset]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      priceCalcAmount = btn.getAttribute('data-price-preset') || '';
-      const input = subRoot.querySelector('#price-calc-amount');
-      if (input) input.value = priceCalcAmount;
-      updatePriceOutputs();
-    });
-  });
-
-  subRoot.querySelector('#price-go-cooling')?.addEventListener('click', () => {
-    navigateTo('guard', 'cooling');
-  });
-  subRoot.querySelector('#price-add-tx')?.addEventListener('click', () => {
-    callbacks.onAddTransaction();
+  bindMonthSwitcher(subRoot, month, callbacks.onMonthChange);
+  subRoot.querySelector('[data-radar-budget]')?.addEventListener('click', () => navigateTo('plan', 'budgets'));
+  subRoot.querySelectorAll('[data-tx-open]').forEach((row) => {
+    row.addEventListener('click', () => callbacks.onEditTransaction(row.getAttribute('data-tx-open')));
   });
 }
 
 /**
- * Render Me (Tôi) route: compact profile header + legacy settings view.
+ * Advice for a price converted to working hours.
+ * @param {number} amount
+ * @param {number} hours
  */
-function renderMeRouteView(viewRoot, viewState, callbacks) {
-  const displayName = getDisplayName();
-  const email = currentUser?.email || '';
-  const isHidden = Boolean(viewState.isBalanceHidden);
+function getPriceAdvice(amount, hours) {
+  if (amount <= 0) {
+    return { cls: 'bg-slate-50 border-slate-200 text-slate-600', text: 'Nhập giá món đồ để xem bạn phải làm bao lâu mới mua được.' };
+  }
+  if (hours < 2) {
+    return { cls: 'bg-emerald-50 border-emerald-200 text-emerald-800', text: 'Dưới 2 giờ công. Nếu cần và còn ngân sách thì cứ mua.' };
+  }
+  if (hours < 8) {
+    return { cls: 'bg-amber-50 border-amber-200 text-amber-800', text: 'Từ 2 đến 8 giờ công. Xem lại ngân sách trước khi mua.' };
+  }
+  return { cls: 'bg-rose-50 border-rose-200 text-rose-800', text: 'Hơn một ngày công. Nên đóng băng 48 giờ rồi hãy quyết định.' };
+}
 
-  viewRoot.innerHTML = `
+/**
+ * Guard > Giờ công: convert a price into working hours.
+ */
+function renderGuardPriceView(subRoot, viewState, callbacks) {
+  const hourlyWage = Number(viewState.hourlyWage) || PSYCHOLOGY_DEFAULTS.DEFAULT_HOURLY_WAGE;
+  const inputCls =
+    'w-full min-w-0 min-h-[44px] h-12 px-3.5 rounded-[6px] border border-slate-200 bg-white text-base text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600';
+  const presets = [
+    { label: '200k', value: 200000 },
+    { label: '500k', value: 500000 },
+    { label: '1tr', value: 1000000 },
+    { label: '5tr', value: 5000000 },
+  ];
+  const formatInput = (value) => (value > 0 ? formatCurrencyVND(value, false).trim() : '');
+
+  subRoot.innerHTML = `
     <div class="space-y-4">
-      <div class="bg-white border border-slate-200/80 rounded-[6px] p-4 flex flex-wrap items-center justify-between gap-3 shadow-card">
-        <div class="flex items-center gap-3 min-w-0">
-          <div class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-            <i data-lucide="user" class="w-5 h-5"></i>
-          </div>
-          <div class="min-w-0">
-            <h2 class="text-[15px] font-bold text-slate-900 truncate">${escapeHtml(displayName)}</h2>
-            <p class="text-[13px] text-slate-500 truncate">${escapeHtml(email || 'Tài khoản FinFlow Cloud')}</p>
-          </div>
+      <section class="bg-white border border-slate-200/80 rounded-[6px] p-4 shadow-card space-y-3">
+        <h2 class="text-base font-bold text-slate-900">Món này đáng mấy giờ làm?</h2>
+        <input type="text" id="price-calc-label" maxlength="100" value="${escapeHtml(priceCalcLabel)}" placeholder="Tên món (không bắt buộc)" aria-label="Tên món đồ" class="${inputCls}" />
+        <div class="relative">
+          <input type="text" inputmode="numeric" autocomplete="off" id="price-calc-amount" value="${escapeHtml(formatInput(parseRawCurrencyInput(priceCalcAmount)))}" placeholder="Giá tiền" aria-label="Giá tiền" class="${inputCls} pr-10 font-bold tabular-nums" />
+          <span class="absolute right-3.5 top-1/2 -translate-y-1/2 text-base text-slate-500 pointer-events-none">₫</span>
         </div>
-        <div class="flex items-center gap-2">
-          <button
-            type="button"
-            id="me-toggle-privacy"
-            class="min-h-[44px] px-3.5 rounded-[6px] border border-slate-200 bg-white hover:bg-slate-50 text-[13px] font-semibold text-slate-700 inline-flex items-center gap-1.5 active:scale-95 transition"
-          >
-            <i data-lucide="${isHidden ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>
-            <span>${isHidden ? 'Hiện số dư' : 'Ẩn số dư'}</span>
-          </button>
-          <button
-            type="button"
-            id="me-logout-btn"
-            class="min-h-[44px] px-3.5 rounded-[6px] bg-rose-50 hover:bg-rose-100 text-rose-700 text-[13px] font-semibold inline-flex items-center gap-1.5 active:scale-95 transition"
-          >
-            <i data-lucide="log-out" class="w-4 h-4"></i>
-            <span>Đăng xuất</span>
-          </button>
+        <div class="grid grid-cols-4 gap-2">
+          ${presets
+            .map(
+              (preset) =>
+                `<button type="button" data-price-preset="${preset.value}" class="min-h-[44px] rounded-[6px] bg-slate-100 text-[15px] font-semibold text-slate-700 active:scale-95 transition">${preset.label}</button>`
+            )
+            .join('')}
         </div>
-      </div>
-      <div id="me-settings-root"></div>
+
+        <div class="grid grid-cols-3 divide-x divide-slate-200 rounded-[6px] bg-slate-50 border border-slate-200/80 text-center">
+          <div class="px-1 py-3"><p id="price-out-hours" class="text-lg font-bold text-slate-900 tabular-nums"></p><p class="text-[13px] text-slate-600">giờ làm</p></div>
+          <div class="px-1 py-3"><p id="price-out-days" class="text-lg font-bold text-slate-900 tabular-nums"></p><p class="text-[13px] text-slate-600">ngày công</p></div>
+          <div class="px-1 py-3"><p id="price-out-pct" class="text-lg font-bold text-slate-900 tabular-nums"></p><p class="text-[13px] text-slate-600">tháng lương</p></div>
+        </div>
+        <p id="price-out-advice"></p>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" id="price-add-tx" class="min-h-[44px] h-12 rounded-[6px] bg-slate-100 text-slate-800 text-[15px] font-semibold active:scale-95 transition">Ghi khoản chi</button>
+          <button type="button" id="price-go-cooling" class="min-h-[44px] h-12 rounded-[6px] bg-emerald-700 hover:bg-emerald-800 text-white text-[15px] font-semibold active:scale-95 transition">Đóng băng 48h</button>
+        </div>
+      </section>
+
+      <form id="guard-wage-form" class="bg-white border border-slate-200/80 rounded-[6px] p-4 shadow-card space-y-3">
+        <div>
+          <label for="guard-wage-input" class="block text-base font-bold text-slate-900">Thu nhập mỗi giờ</label>
+          <p class="text-[13px] text-slate-600">Dùng để đổi giá tiền ra giờ làm việc.</p>
+        </div>
+        <div class="flex gap-2">
+          <div class="relative flex-1 min-w-0">
+            <input type="text" inputmode="numeric" autocomplete="off" id="guard-wage-input" value="${escapeHtml(formatInput(hourlyWage))}" class="${inputCls} pr-14 font-bold tabular-nums" />
+            <span class="absolute right-3.5 top-1/2 -translate-y-1/2 text-[13px] text-slate-500 pointer-events-none">₫/giờ</span>
+          </div>
+          <button type="submit" class="shrink-0 min-h-[44px] h-12 px-5 rounded-[6px] bg-slate-100 text-slate-800 text-[15px] font-semibold active:scale-95 transition">Lưu</button>
+        </div>
+      </form>
     </div>
   `;
 
-  viewRoot.querySelector('#me-toggle-privacy')?.addEventListener('click', () => {
-    callbacks.onToggleBalanceVisibility();
+  const amountInput = subRoot.querySelector('#price-calc-amount');
+  const wageInput = subRoot.querySelector('#guard-wage-input');
+
+  const updatePriceOutputs = () => {
+    const amount = parseRawCurrencyInput(priceCalcAmount);
+    const hours = amount / hourlyWage;
+    const advice = getPriceAdvice(amount, hours);
+    subRoot.querySelector('#price-out-hours').textContent = formatDecimal(hours);
+    subRoot.querySelector('#price-out-days').textContent = formatDecimal(hours / 8);
+    subRoot.querySelector('#price-out-pct').textContent = `${formatDecimal((hours / 160) * 100)}%`;
+    const adviceEl = subRoot.querySelector('#price-out-advice');
+    adviceEl.className = `rounded-[6px] border p-3 text-[15px] leading-relaxed ${advice.cls}`;
+    adviceEl.textContent = advice.text;
+  };
+  updatePriceOutputs();
+
+  amountInput?.addEventListener('input', () => {
+    priceCalcAmount = String(parseRawCurrencyInput(amountInput.value) || '');
+    amountInput.value = formatInput(Number(priceCalcAmount));
+    updatePriceOutputs();
   });
-  viewRoot.querySelector('#me-logout-btn')?.addEventListener('click', () => {
-    callbacks.onLogout();
+  wageInput?.addEventListener('input', () => {
+    wageInput.value = formatInput(parseRawCurrencyInput(wageInput.value));
+  });
+  subRoot.querySelector('#price-calc-label')?.addEventListener('input', (e) => {
+    priceCalcLabel = e.target.value || '';
+  });
+  subRoot.querySelectorAll('[data-price-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      priceCalcAmount = btn.getAttribute('data-price-preset') || '';
+      amountInput.value = formatInput(Number(priceCalcAmount));
+      updatePriceOutputs();
+    });
+  });
+  subRoot.querySelector('#guard-wage-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const value = parseRawCurrencyInput(wageInput?.value || '');
+    if (value <= 0) {
+      showToast('Nhập thu nhập mỗi giờ lớn hơn 0.', 'warning');
+      return;
+    }
+    try {
+      await callbacks.onSaveHourlyWage(value);
+    } catch {
+      // onSaveHourlyWage đã báo lỗi bằng toast.
+    }
   });
 
-  const settingsRoot = viewRoot.querySelector('#me-settings-root');
-  if (settingsRoot) {
-    renderPlanAndSettingsView(settingsRoot, { ...viewState, planSubTab: 'settings' }, callbacks);
-    pruneLegacyPlanTabBar(settingsRoot, 'solo');
+  // Mang theo tên và giá đã nhập để không phải gõ lại.
+  subRoot.querySelector('#price-go-cooling')?.addEventListener('click', () => {
+    navigateTo('guard', 'cooling');
+    const fill = (id, value) => {
+      const input = document.getElementById(id);
+      if (!input || !value) return;
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    fill('cooling-name-input', priceCalcLabel);
+    fill('cooling-amount-input', formatInput(parseRawCurrencyInput(priceCalcAmount)));
+  });
+  subRoot.querySelector('#price-add-tx')?.addEventListener('click', () => {
+    callbacks.onAddTransaction({
+      defaultAmount: parseRawCurrencyInput(priceCalcAmount),
+      defaultNote: priceCalcLabel,
+    });
+  });
+}
+
+/**
+ * Render Me (Tôi) route: account, preferences and backups.
+ */
+function renderMeRouteView(viewRoot, viewState, callbacks) {
+  renderPlanAndSettingsView(viewRoot, { ...viewState, planSubTab: 'settings' }, callbacks);
+}
+
+/**
+ * Render Report as its own screen; `#report/radar` jumps to recurring charges.
+ */
+function renderReportRouteView(viewRoot, viewState, callbacks) {
+  renderReportView(viewRoot, viewState, callbacks);
+  if (shouldScrollToRadar) {
+    shouldScrollToRadar = false;
+    window.requestAnimationFrame(() => {
+      document.getElementById('report-leakage-radar')?.scrollIntoView({ block: 'start' });
+    });
   }
 }
 
@@ -2201,12 +1978,30 @@ function renderCurrentRouteView() {
     renderPlanRouteView(viewRoot, viewState, callbacks);
   } else if (currentRoute === 'guard') {
     renderGuardRouteView(viewRoot, viewState, callbacks);
+  } else if (currentRoute === 'report') {
+    renderReportRouteView(viewRoot, viewState, callbacks);
   } else if (currentRoute === 'me') {
     renderMeRouteView(viewRoot, viewState, callbacks);
   } else {
-    renderDashboardRouteView(viewRoot, viewState, callbacks);
+    renderDashboardView(viewRoot, viewState, callbacks);
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const todayCount = (appState.transactions || []).filter((tx) => String(tx.date || '').slice(0, 10) === todayKey).length;
+    setGlance('finflow', todayCount > 0 ? `${todayCount} giao dịch hôm nay` : 'Hôm nay chưa ghi gì');
   }
 
+  window.lucide?.createIcons();
+}
+
+/**
+ * Keep the header eye button in sync with the privacy preference.
+ */
+function renderPrivacyButton() {
+  const btn = document.querySelector('#app-container-finflow [data-action="toggle-privacy"]');
+  if (!btn) return;
+  const isHidden = Boolean(appState?.preferences?.isBalanceHidden);
+  btn.setAttribute('aria-label', isHidden ? 'Hiện số tiền' : 'Ẩn số tiền');
+  btn.innerHTML = `<i data-lucide="${isHidden ? 'eye-off' : 'eye'}" class="w-5 h-5"></i>`;
   window.lucide?.createIcons();
 }
 
@@ -2217,91 +2012,88 @@ function renderAuthenticatedShell() {
   if (!currentUser || !appState) return;
   const mount = resolveFinFlowContainer();
   const displayName = getDisplayName();
-  const isHidden = Boolean(appState?.preferences?.isBalanceHidden);
 
   const navItems = [
-    { id: 'dashboard', icon: 'layout-dashboard', label: 'Tổng quan', title: 'Tổng quan tài chính' },
-    { id: 'transactions', icon: 'arrow-left-right', label: 'Giao dịch', title: 'Sổ giao dịch' },
-    { id: 'plan', icon: 'target', label: 'Kế hoạch', title: 'Kế hoạch & Ngân sách' },
-    { id: 'guard', icon: 'shield-alert', label: 'Kiểm soát', title: 'Kiểm soát chi tiêu' },
-    { id: 'me', icon: 'user', label: 'Tôi', title: 'Tài khoản & Cài đặt' },
+    { id: 'dashboard', icon: 'layout-dashboard', label: 'Tổng quan' },
+    { id: 'transactions', icon: 'arrow-left-right', label: 'Giao dịch' },
+    { id: 'plan', icon: 'target', label: 'Kế hoạch' },
+    { id: 'guard', icon: 'shield-check', label: 'Kiểm soát' },
   ];
-  const activeNav = navItems.find((item) => item.id === currentRoute) || navItems[0];
+  // Màn con: không nằm trên thanh dưới nên cần nút quay lại.
+  const childTitles = { report: 'Báo cáo', me: 'Tôi' };
+  const childTitle = childTitles[currentRoute];
+  const title = childTitle || navItems.find((item) => item.id === currentRoute)?.label || 'Tổng quan';
 
-  const mobileNavClass = (active) =>
-    `w-full min-w-0 min-h-[44px] rounded-[6px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 text-[12px] leading-tight whitespace-nowrap shrink-0 active:scale-95 transition ${
-      active ? 'text-emerald-600 font-bold' : 'text-slate-500 hover:text-slate-800 font-medium'
-    }`;
+  const renderNavButton = (item) => {
+    const active = currentRoute === item.id || (item.id === 'dashboard' && currentRoute === 'report');
+    return `
+      <button
+        type="button"
+        data-nav-route="${item.id}"
+        ${active ? 'aria-current="page"' : ''}
+        class="min-w-0 min-h-[52px] rounded-[6px] flex flex-col items-center justify-center gap-1 text-[12px] leading-none whitespace-nowrap active:scale-95 transition ${
+          active ? 'text-emerald-700 font-bold' : 'text-slate-500 font-medium'
+        }"
+      >
+        <i data-lucide="${item.icon}" class="w-[22px] h-[22px] shrink-0"></i>
+        <span>${item.label}</span>
+      </button>`;
+  };
 
   const isCurrentlyHidden = mount.classList.contains('hidden');
-  mount.className = `${isCurrentlyHidden ? 'hidden ' : ''}app-container flex flex-col h-[100dvh] w-full max-w-md mx-auto overflow-hidden relative bg-slate-50 text-slate-900 md:border-x md:border-slate-200/80 md:shadow-sm`;
+  mount.className = `${isCurrentlyHidden ? 'hidden ' : ''}app-container flex flex-col h-[100dvh] w-full max-w-md mx-auto overflow-hidden relative bg-slate-100 text-slate-900 md:border-x md:border-slate-200/80 md:shadow-sm`;
 
   mount.innerHTML = `
     <!-- Top Header (Tier 1) -->
-    <header class="shrink-0 z-30 w-full pt-[env(safe-area-inset-top)] bg-white/95 backdrop-blur-md border-b border-slate-200/80">
-      <div class="w-full px-4 h-14 flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2 min-w-0 flex-1">
-          ${renderOsSwitcherButton('light')}
-          <button type="button" data-nav-route="dashboard" class="min-h-[44px] flex items-center gap-2.5 text-left active:scale-95 transition min-w-0 flex-1">
-            <span class="w-9 h-9 rounded-[6px] bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-sm shrink-0">
-              <i data-lucide="wallet" class="w-4 h-4"></i>
-            </span>
-            <div class="min-w-0 flex-1">
-              <span class="block text-base font-bold text-slate-900 truncate leading-tight">${escapeHtml(activeNav.label)}</span>
-              <span class="block text-[12px] text-slate-500 truncate leading-tight">${escapeHtml(displayName)}</span>
-            </div>
-          </button>
+    <header class="shrink-0 z-30 w-full pt-[env(safe-area-inset-top)] bg-white border-b border-slate-200/80">
+      <div class="w-full pl-2 pr-3 h-14 flex items-center gap-1">
+        ${
+          childTitle
+            ? `<button type="button" data-nav-route="dashboard" aria-label="Quay lại Tổng quan" class="w-11 h-11 rounded-[6px] text-slate-700 hover:bg-slate-100 active:scale-95 inline-flex items-center justify-center shrink-0 transition">
+                <i data-lucide="arrow-left" class="w-5 h-5"></i>
+              </button>`
+            : renderOsSwitcherButton('light')
+        }
+        <div class="min-w-0 flex-1 px-1.5">
+          <h1 class="text-lg font-bold text-slate-900 truncate leading-tight">${escapeHtml(title)}</h1>
+          ${
+            currentRoute === 'dashboard'
+              ? `<p class="text-[13px] text-slate-500 truncate leading-tight">Xin chào, ${escapeHtml(displayName)}</p>`
+              : ''
+          }
         </div>
-
-        <div class="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            data-action="toggle-privacy"
-            aria-label="${isHidden ? 'Hiện số dư' : 'Ẩn số dư'}"
-            class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] text-slate-600 hover:bg-slate-100 active:scale-95 inline-flex items-center justify-center whitespace-nowrap shrink-0 transition"
-          >
-            <i data-lucide="${isHidden ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>
-          </button>
-          <button
-            type="button"
-            id="header-lock-btn"
-            data-action="logout"
-            title="Đăng xuất"
-            aria-label="Đăng xuất"
-            class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-[6px] bg-slate-100 text-slate-600 hover:bg-rose-50 hover:text-rose-600 active:scale-95 inline-flex items-center justify-center whitespace-nowrap shrink-0 transition"
-          >
-            <i data-lucide="log-out" class="w-4 h-4"></i>
-          </button>
-        </div>
+        <button
+          type="button"
+          data-action="toggle-privacy"
+          class="w-11 h-11 rounded-[6px] text-slate-600 hover:bg-slate-100 active:scale-95 inline-flex items-center justify-center shrink-0 transition"
+        ></button>
+        ${
+          currentRoute === 'me'
+            ? ''
+            : `<button type="button" data-nav-route="me" aria-label="Tài khoản và cài đặt" class="w-11 h-11 inline-flex items-center justify-center shrink-0 active:scale-95 transition">
+                <span class="w-9 h-9 rounded-full bg-emerald-700 text-white text-[15px] font-bold inline-flex items-center justify-center">${escapeHtml(displayName.slice(0, 1).toUpperCase())}</span>
+              </button>`
+        }
       </div>
     </header>
 
     <!-- Main View Root (Tier 2) -->
-    <main id="finflow-view-root" class="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden px-4 pt-4 pb-20"></main>
+    <main id="finflow-view-root" class="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden px-4 pt-4 pb-6"></main>
 
-    <!-- Bottom Navigation with Floating Center "+" Button (Tier 3) -->
-    <nav id="mobile-bottom-nav" aria-label="Điều hướng chính" class="shrink-0 z-30 w-full relative bg-white/95 backdrop-blur-md border-t border-slate-200/90 pb-[env(safe-area-inset-bottom)]">
-      <div class="pointer-events-none absolute -top-14 inset-x-0 flex justify-center">
+    <!-- Bottom Navigation with center "+" (Tier 3) -->
+    <nav id="mobile-bottom-nav" aria-label="Điều hướng chính" class="shrink-0 z-30 w-full bg-white border-t border-slate-200/90 pb-[env(safe-area-inset-bottom)]">
+      <div class="w-full px-1 py-1 grid grid-cols-5 items-center">
+        ${navItems.slice(0, 2).map(renderNavButton).join('')}
         <button
           type="button"
           id="fab-add-transaction"
           data-action="open-add-transaction"
-          aria-label="Ghi chép giao dịch mới"
-          class="pointer-events-auto w-12 h-12 min-w-[44px] min-h-[44px] rounded-[6px] bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg ring-4 ring-white inline-flex items-center justify-center whitespace-nowrap shrink-0 active:scale-95 transition"
+          aria-label="Thêm giao dịch"
+          class="mx-auto w-14 h-12 rounded-[6px] bg-emerald-700 hover:bg-emerald-800 text-white shadow-md inline-flex items-center justify-center active:scale-95 transition"
         >
           <i data-lucide="plus" class="w-6 h-6"></i>
         </button>
-      </div>
-      <div class="w-full px-1 py-1 grid grid-cols-5 items-center">
-        ${navItems
-          .map(
-            (item) => `
-            <button type="button" data-nav-route="${item.id}" class="${mobileNavClass(currentRoute === item.id)}">
-              <i data-lucide="${item.icon}" class="w-5 h-5 shrink-0"></i>
-              <span class="text-[12px] leading-tight whitespace-nowrap truncate max-w-full">${item.label}</span>
-            </button>`
-          )
-          .join('')}
+        ${navItems.slice(2).map(renderNavButton).join('')}
       </div>
     </nav>
   `;
@@ -2313,24 +2105,15 @@ function renderAuthenticatedShell() {
     });
   });
 
-  mount.querySelectorAll('[data-action="open-add-transaction"]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      activeTxModalController = openTransactionModal(buildViewState(), null, handleSaveTransaction);
-    });
+  mount.querySelector('[data-action="open-add-transaction"]')?.addEventListener('click', () => {
+    showTransactionForm();
   });
 
-  mount.querySelectorAll('[data-action="toggle-privacy"]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      buildViewCallbacks().onToggleBalanceVisibility();
-    });
+  mount.querySelector('[data-action="toggle-privacy"]')?.addEventListener('click', () => {
+    buildViewCallbacks().onToggleBalanceVisibility();
   });
 
-  mount.querySelectorAll('[data-action="logout"]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      performLogout({ noticeMessage: 'Đã đăng xuất tài khoản.' });
-    });
-  });
-
+  renderPrivacyButton();
   renderCurrentRouteView();
 }
 
@@ -2351,7 +2134,7 @@ async function handleCreatePersonalReview(payload) {
     appState.personalReviews = sortReviewsDesc([created, ...appState.personalReviews]);
     return created;
   } catch (error) {
-    const msg = formatApiError(error, 'Không thể lưu đánh giá mới lên Supabase.');
+    const msg = formatApiError(error, 'Không thể lưu đánh giá mới.');
     showToast({ title: 'Lỗi Sổ Đánh Giá', message: msg, type: 'error', duration: 5000 });
     throw new Error(msg);
   }
@@ -2462,51 +2245,6 @@ function handleCalendarTransactionSynced(createdTx) {
 }
 
 /**
- * Run a non-blocking background Calendar notification check when Life OS unlocks.
- * @param {string} userId
- */
-async function runBackgroundCalendarNotifySync(userId) {
-  if (!userId) return;
-  try {
-    const bundle = await loadCalendarBundle(userId);
-    if (bundle.schemaMissing) return;
-    const res = await syncCalendarNotifications({
-      events: bundle.events,
-      maintenanceItems: bundle.maintenanceItems,
-      dailyPulses: bundle.dailyPulses,
-      nowDate: new Date(),
-    });
-    if (res?.created?.length > 0) {
-      await refreshOsUnreadCount();
-    }
-  } catch {
-    // Background notification sync must never interrupt FinFlow/OS Shell boot.
-  }
-}
-
-/**
- * Run a non-blocking background Study V9 notification check when Life OS unlocks.
- * @param {string} userId
- */
-async function runBackgroundStudyNotifySync(userId) {
-  if (!userId) return;
-  try {
-    const bundle = await loadStudyBundle(userId);
-    if (bundle.schemaMissing) return;
-    const res = await syncStudyNotifications({
-      flashcards: bundle.flashcards,
-      dailyLogs: bundle.dailyLogs,
-      nowDate: new Date(),
-    });
-    if (res?.created?.length > 0) {
-      await refreshOsUnreadCount();
-    }
-  } catch {
-    // Background notification sync must never interrupt FinFlow/OS Shell boot.
-  }
-}
-
-/**
  * Adopt an already-authenticated Supabase user & hydrated state, unlock shell, and render SPA.
  */
 function adoptAuthenticatedSession(user, session, loadedState, profile = null) {
@@ -2519,6 +2257,7 @@ function adoptAuthenticatedSession(user, session, loadedState, profile = null) {
   currentUser = user;
   currentSession = session || null;
   hydratingUserId = null;
+  writeLastActivity();
   appState = normalizeAppState(profile ? { ...loadedState, profile } : loadedState);
 
   destroyAuthGatekeeper();
@@ -2565,8 +2304,8 @@ function adoptAuthenticatedSession(user, session, loadedState, profile = null) {
     },
   });
 
-  runBackgroundCalendarNotifySync(user.id);
-  runBackgroundStudyNotifySync(user.id);
+  startReminders({ userId: user.id, onCreated: refreshOsUnreadCount });
+  refreshPushDevice();
 }
 
 /**
@@ -2579,6 +2318,7 @@ function showAuthGatekeeper(initialNotice = '') {
 
   closeTransientModals();
   destroyAuthGatekeeper();
+  stopReminders();
   resetOsShellForAuth();
   lockAppShell({ authRoot, appRoot });
 
@@ -2605,7 +2345,7 @@ async function hydrateAuthenticatedUser(user, session) {
 
   hydratingUserId = user.id;
   if (!activeAuthController) {
-    renderAuthLoadingState('Đang tải dữ liệu tài chính từ Supabase...');
+    renderAuthLoadingState('Đang tải dữ liệu của bạn...');
   }
 
   try {
@@ -2616,7 +2356,7 @@ async function hydrateAuthenticatedUser(user, session) {
   } catch (error) {
     if (hydratingUserId !== user.id) return;
     hydratingUserId = null;
-    const msg = formatApiError(error, 'Không thể tải dữ liệu từ Supabase.');
+    const msg = formatApiError(error, 'Không thể tải dữ liệu.');
     showToast({ title: 'Lỗi tải dữ liệu', message: msg, type: 'error', duration: 5500 });
     renderBootErrorState(msg, () => {
       hydrateAuthenticatedUser(user, session);
@@ -2639,31 +2379,102 @@ function handleSignedOut(noticeMessage = '', noticeType = 'info') {
   closeTransientModals();
   resetOsShellForAuth();
 
-  if (noticeMessage && wasLoggedIn) {
+  // Thông báo khóa đã nằm sẵn trong khung đăng nhập nên không hiện thêm thông báo nổi.
+  if (noticeMessage && wasLoggedIn && noticeType !== 'warning') {
     showToast(noticeMessage, noticeType);
   }
 
-  showAuthGatekeeper(wasLoggedIn && noticeType === 'warning' ? noticeMessage : '');
+  showAuthGatekeeper(noticeType === 'warning' ? noticeMessage : '');
+}
+
+/** Khóa khi không dùng: cài đặt lưu theo từng thiết bị, mặc định bật. */
+function isIdleLockEnabled() {
+  try {
+    return window.localStorage.getItem(IDLE_LOCK_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+}
+
+function setIdleLockEnabled(enabled) {
+  try {
+    window.localStorage.setItem(IDLE_LOCK_KEY, enabled ? 'on' : 'off');
+  } catch {
+    showToast('Trình duyệt không cho lưu cài đặt này.', 'warning');
+  }
+}
+
+function writeLastActivity() {
+  try {
+    window.localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
+  } catch {
+    // Không lưu được thì bỏ qua: tính năng khóa sẽ không hoạt động trên trình duyệt này.
+  }
+}
+
+function hasIdledOut() {
+  if (!isIdleLockEnabled()) return false;
+  let last = 0;
+  try {
+    last = Number(window.localStorage.getItem(LAST_ACTIVITY_KEY)) || 0;
+  } catch {
+    return false;
+  }
+  return last > 0 && isUserSessionExpired(last, Date.now());
+}
+
+/**
+ * Sign out when the session has been idle past `IDLE_TIMEOUT_MINUTES`.
+ * @returns {boolean} true when the lock was triggered
+ */
+function lockIfIdle() {
+  if (!currentUser || !hasIdledOut()) return false;
+  performLogout({ isIdle: true });
+  return true;
+}
+
+function bindIdleLock() {
+  let lastWrite = 0;
+  const onActivity = () => {
+    if (!currentUser || Date.now() - lastWrite < 5000 || lockIfIdle()) return;
+    lastWrite = Date.now();
+    writeLastActivity();
+  };
+  ['pointerdown', 'keydown', 'scroll'].forEach((type) => {
+    window.addEventListener(type, onActivity, { capture: true, passive: true });
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') lockIfIdle();
+  });
+  window.setInterval(lockIfIdle, 30_000);
 }
 
 /**
  * Sign out of Supabase Auth and lock the application shell.
- * @param {{ noticeMessage?: string, alreadySignedOut?: boolean }} [options={}]
+ * @param {{ noticeMessage?: string, isIdle?: boolean }} [options={}]
  */
 async function performLogout(options = {}) {
-  const noticeMessage = options.noticeMessage || 'Đã đăng xuất tài khoản.';
-  const alreadySignedOut = Boolean(options.alreadySignedOut);
+  const isIdle = Boolean(options.isIdle);
+  const noticeMessage = isIdle
+    ? 'Ứng dụng đã khóa vì 15 phút không sử dụng. Hãy đăng nhập lại.'
+    : options.noticeMessage || 'Đã đăng xuất.';
 
-  if (!alreadySignedOut && isSupabaseConfigured() && supabase) {
+  if (isIdle) {
+    // Khóa màn hình ngay, không chờ mạng. Mốc hoạt động cũ vẫn còn nên tải lại trang cũng bị khóa.
+    handleSignedOut(noticeMessage, 'warning');
+  }
+
+  if (isSupabaseConfigured() && supabase) {
     try {
-      const { error } = await supabase.auth.signOut();
+      const { error } = await supabase.auth.signOut(isIdle ? { scope: 'local' } : undefined);
       if (error) {
         throw error;
       }
     } catch (error) {
+      if (isIdle) return;
       showToast({
         title: 'Lỗi đăng xuất',
-        message: formatApiError(error, 'Không thể đăng xuất khỏi Supabase.'),
+        message: formatApiError(error, 'Không thể đăng xuất.'),
         type: 'error',
         duration: 5000,
       });
@@ -2671,7 +2482,7 @@ async function performLogout(options = {}) {
     }
   }
 
-  handleSignedOut(noticeMessage, 'info');
+  if (!isIdle) handleSignedOut(noticeMessage, 'info');
 }
 
 /**
@@ -2679,7 +2490,15 @@ async function performLogout(options = {}) {
  */
 function handleAuthStateChange(event, session) {
   if (event === 'SIGNED_OUT') {
+    // Đã ở màn đăng nhập thì giữ nguyên để không xóa mất thông báo.
+    if (!currentUser && activeAuthController) return;
     handleSignedOut('Phiên đăng nhập đã kết thúc.', 'info');
+    return;
+  }
+
+  if (event === 'PASSWORD_RECOVERY' && session?.user) {
+    openNewPasswordDialog();
+    if (!appState) hydrateAuthenticatedUser(session.user, session);
     return;
   }
 
@@ -2725,6 +2544,7 @@ async function bootApplication() {
       syncRouteFromHash();
       renderAuthenticatedShell();
     });
+    bindIdleLock();
     isHashListenerBound = true;
   }
 
@@ -2742,6 +2562,11 @@ async function bootApplication() {
       throw error;
     }
 
+    if (data?.session?.user && hasIdledOut()) {
+      await performLogout({ isIdle: true });
+      return;
+    }
+
     if (data?.session?.user) {
       await hydrateAuthenticatedUser(data.session.user, data.session);
       return;
@@ -2749,7 +2574,7 @@ async function bootApplication() {
 
     showAuthGatekeeper();
   } catch (error) {
-    const msg = formatApiError(error, 'Không thể kiểm tra phiên đăng nhập Supabase.');
+    const msg = formatApiError(error, 'Không thể kiểm tra phiên đăng nhập.');
     showToast({ title: 'Lỗi kết nối', message: msg, type: 'error', duration: 5500 });
     renderBootErrorState(msg, bootApplication);
   }

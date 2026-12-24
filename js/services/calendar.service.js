@@ -729,7 +729,9 @@ export async function syncCalendarNotifications({
   const created = results
     .filter((r) => r.status === 'fulfilled' && r.value)
     .map((r) => r.value);
+  const failure = results.find((r) => r.status === 'rejected');
+  if (failure) console.warn('[Life OS] Không tạo được thông báo:', failure.reason);
 
-  return { skipped: false, created };
+  return { skipped: false, created, failed: Boolean(failure) };
 }
 

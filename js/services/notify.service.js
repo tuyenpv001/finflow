@@ -15,13 +15,11 @@ import {
 
 /**
  * VAPID Public Key cho Web Push (Base64URL).
- * Hướng dẫn cấu hình:
- * 1. Chạy `npx web-push generate-vapid-keys` để tạo cặp Public/Private Key.
- * 2. Dán Public Key vào hằng số `VAPID_PUBLIC_KEY` bên dưới.
- * 3. Lưu Private Key vào Supabase Edge Function Secrets khi triển khai push server.
- * Lưu ý: Khi để trống, tính năng In-App vẫn chạy bình thường và UI sẽ báo nhẹ khi bật Web Push.
+ * Khóa riêng tương ứng nằm trong Secrets của Edge Function `send-reminders` (xem README mục 6).
+ * Đổi khóa này thì phải đổi cả khóa riêng; các máy đã bật sẽ tự đăng ký lại khi mở ứng dụng.
  */
-export const VAPID_PUBLIC_KEY = '';
+export const VAPID_PUBLIC_KEY =
+  'BCU3_GHxHbeZL5OHuXi402DHVtDLe9MurAbXjB6qMpq8MJnj0jN0FALzDWfxp2uZzH-dAFoQzbqKygo96M1h3E8';
 
 const NOTIFY_TABLES = Object.freeze({
   NOTIFICATIONS: 'os_notifications',
@@ -30,6 +28,62 @@ const NOTIFY_TABLES = Object.freeze({
 });
 
 const APP_ID_SET = new Set(NOTIFY_APP_IDS);
+
+/** Bật/tắt nhắc việc là chuyện của từng máy, nên lưu tại máy. */
+const DEVICE_NOTIFY_KEY = 'life-os:device-notify';
+
+function setDeviceNotifyFlag(isOn) {
+  try {
+    if (isOn) window.localStorage.setItem(DEVICE_NOTIFY_KEY, 'on');
+    else window.localStorage.removeItem(DEVICE_NOTIFY_KEY);
+  } catch {
+    // Trình duyệt chặn lưu trữ: coi như chưa bật.
+  }
+}
+
+/** Máy này đã bật nhắc việc và trình duyệt vẫn còn cho phép hay không. */
+export function isDeviceNotifyEnabled() {
+  if (typeof window === 'undefined' || !('Notification' in window)) return false;
+  try {
+    return (
+      window.Notification.permission === 'granted' &&
+      window.localStorage.getItem(DEVICE_NOTIFY_KEY) === 'on'
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Hiện một thông báo của hệ điều hành ngay trên máy này.
+ * Phải đi qua Service Worker vì Chrome Android và iOS không cho dùng `new Notification()`.
+ */
+async function showDeviceNotification(row) {
+  try {
+    const reg = await registerServiceWorker();
+    if (!reg) return false;
+    await navigator.serviceWorker.ready;
+    await reg.showNotification(row.title, {
+      body: row.body || '',
+      tag: row.dedupe_key,
+      data: { action_payload: row.action_payload || {} },
+    });
+    return true;
+  } catch (err) {
+    console.warn('[Life OS] Không thể hiện thông báo trên máy:', err);
+    return false;
+  }
+}
+
+async function getDeviceEndpoint() {
+  try {
+    const reg = await navigator.serviceWorker.getRegistration('./');
+    const subscription = await reg?.pushManager?.getSubscription();
+    return subscription?.endpoint || '';
+  } catch {
+    return '';
+  }
+}
 
 async function getClientAndUser() {
   if (!isSupabaseConfigured() || !supabase) {
@@ -175,7 +229,8 @@ export async function getUnreadCount() {
 }
 
 /**
- * Tạo hoặc upsert thông báo mới theo `(user_id, dedupe_key)`.
+ * Tạo thông báo mới theo `(user_id, dedupe_key)` và hiện lên máy này nếu đã bật nhắc việc.
+ * Trả về `null` khi thông báo đã có sẵn, để không báo lại và không làm mất trạng thái đã đọc.
  * @param {{
  *   app_id?: string,
  *   type?: string,
@@ -187,7 +242,7 @@ export async function getUnreadCount() {
  *   action_payload?: Record<string, unknown>,
  *   scheduled_at?: string
  * }} payload
- * @returns {Promise<Record<string, unknown>>}
+ * @returns {Promise<Record<string, unknown> | null>}
  */
 export async function createNotification(payload) {
   const { client, userId } = await getClientAndUser();
@@ -211,6 +266,9 @@ export async function createNotification(payload) {
           payload?.date_str || ''
         );
 
+  const showHere = isDeviceNotifyEnabled();
+  const endpoint = showHere ? await getDeviceEndpoint() : '';
+
   const row = {
     user_id: userId,
     app_id: safeAppId,
@@ -223,19 +281,23 @@ export async function createNotification(payload) {
         ? payload.action_payload
         : {},
     is_read: false,
+    // Máy chủ bỏ qua `shown_on` để máy này không bị báo hai lần.
+    channels_sent: { web_push: false, telegram: false, ...(endpoint ? { shown_on: endpoint } : {}) },
     scheduled_at: payload?.scheduled_at || new Date().toISOString(),
   };
 
   const { data, error } = await client
     .from(NOTIFY_TABLES.NOTIFICATIONS)
-    .upsert(row, { onConflict: 'user_id,dedupe_key' })
-    .select()
-    .single();
+    .upsert(row, { onConflict: 'user_id,dedupe_key', ignoreDuplicates: true })
+    .select();
 
   if (error) {
     throw new Error(`Không thể tạo thông báo: ${error.message}`);
   }
-  return data;
+  const created = Array.isArray(data) ? data[0] : null;
+  if (!created) return null;
+  if (showHere) await showDeviceNotification(created);
+  return created;
 }
 
 /**
@@ -370,32 +432,82 @@ export async function registerServiceWorker() {
   }
 }
 
+async function saveWebPushFlag(isOn) {
+  const { client, userId } = await getClientAndUser();
+  const { error } = await client
+    .from(NOTIFY_TABLES.NOTIFY_SETTINGS)
+    .upsert(
+      { user_id: userId, web_push_enabled: isOn, updated_at: new Date().toISOString() },
+      { onConflict: 'user_id' }
+    );
+  if (error) throw new Error(`Không thể lưu cài đặt thông báo: ${error.message}`);
+}
+
+async function savePushSubscription(subscription) {
+  const keys = extractSubscriptionKeys(subscription);
+  if (!keys.endpoint || !keys.p256dh || !keys.auth) {
+    throw new Error('Trình duyệt trả về đăng ký thông báo không đầy đủ.');
+  }
+  const { client, userId } = await getClientAndUser();
+  const { error } = await client.from(NOTIFY_TABLES.PUSH_SUBSCRIPTIONS).upsert(
+    {
+      user_id: userId,
+      endpoint: keys.endpoint,
+      p256dh: keys.p256dh,
+      auth: keys.auth,
+      device_name: detectDeviceName(),
+    },
+    { onConflict: 'endpoint' }
+  );
+  if (error) throw new Error(`Không thể lưu thiết bị nhận thông báo: ${error.message}`);
+}
+
+/** Đăng ký máy này với máy chủ đẩy của trình duyệt rồi lưu lại để Edge Function gửi tới. */
+async function registerPushDevice() {
+  const support = getWebPushSupportStatus();
+  if (!support.supported || !support.hasVapidKey) {
+    throw new Error('Trình duyệt này không hỗ trợ nhận thông báo khi đã đóng ứng dụng.');
+  }
+  const reg = await registerServiceWorker();
+  if (!reg?.pushManager) throw new Error('Service Worker chưa sẵn sàng.');
+  await navigator.serviceWorker.ready;
+
+  const applicationServerKey = urlBase64ToUint8Array(VAPID_PUBLIC_KEY.trim());
+  const subscribe = () =>
+    reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
+
+  let subscription = await reg.pushManager.getSubscription();
+  const currentKey = subscription?.options?.applicationServerKey;
+  if (currentKey && arrayBufferToBase64(currentKey) !== arrayBufferToBase64(applicationServerKey)) {
+    await subscription.unsubscribe();
+    subscription = null;
+  }
+  if (!subscription) subscription = await subscribe();
+
+  try {
+    await savePushSubscription(subscription);
+  } catch {
+    // Địa chỉ cũ có thể thuộc tài khoản khác từng đăng nhập trên máy này: xin địa chỉ mới.
+    await subscription.unsubscribe();
+    await savePushSubscription(await subscribe());
+  }
+}
+
 /**
- * Đăng ký nhận Web Push và lưu subscription vào `os_push_subscriptions`.
- * Không crash nếu `VAPID_PUBLIC_KEY` chưa được điền.
- * @returns {Promise<{ ok: boolean, code?: string, message?: string, deviceName?: string }>}
+ * Bật nhắc việc trên máy này. Gọi trực tiếp từ thao tác chạm để trình duyệt cho hỏi quyền.
+ * @returns {Promise<{ ok: boolean, code?: string, message: string, pushReady?: boolean }>}
  */
 export async function subscribeWebPush() {
   const support = getWebPushSupportStatus();
 
-  if (!support.supported) {
-    const iosHint =
-      support.isIos && !support.isStandalone
-        ? ' Trên iOS, hãy mở bằng Safari → Chia sẻ → Thêm vào Màn hình chính trước.'
-        : '';
+  if (!support.hasNotification || !support.hasServiceWorker) {
     return {
       ok: false,
       code: 'UNSUPPORTED',
-      message: `Trình duyệt hiện tại chưa hỗ trợ Web Push.${iosHint}`,
-    };
-  }
-
-  if (!support.hasVapidKey) {
-    return {
-      ok: false,
-      code: 'MISSING_VAPID_KEY',
       message:
-        'Chưa điền VAPID_PUBLIC_KEY trong js/services/notify.service.js. Vui lòng cấu hình key để kích hoạt Web Push.',
+        support.isIos && !support.isStandalone
+          ? 'Trên iPhone, hãy mở bằng Safari, bấm Chia sẻ rồi Thêm vào Màn hình chính, sau đó bật lại từ biểu tượng mới.'
+          : 'Trình duyệt này không hỗ trợ thông báo.',
     };
   }
 
@@ -408,101 +520,66 @@ export async function subscribeWebPush() {
       ok: false,
       code: 'PERMISSION_DENIED',
       message:
-        'Bạn chưa cấp quyền thông báo cho trình duyệt. Hãy bật lại quyền Thông báo trong cài đặt trình duyệt.',
+        permission === 'denied'
+          ? 'Trình duyệt đang chặn thông báo của trang này. Mở cài đặt trang web, cho phép Thông báo rồi thử lại.'
+          : 'Bạn chưa cho phép thông báo.',
     };
   }
 
-  const reg = (await registerServiceWorker()) || (await navigator.serviceWorker.ready);
-  if (!reg?.pushManager) {
+  setDeviceNotifyFlag(true);
+  try {
+    await registerPushDevice();
+    await saveWebPushFlag(true);
+    return { ok: true, pushReady: true, message: 'Đã bật nhắc việc trên máy này.' };
+  } catch (err) {
+    console.warn('[Life OS] Không đăng ký được thông báo đẩy:', err);
     return {
-      ok: false,
-      code: 'NO_PUSH_MANAGER',
-      message: 'Service Worker chưa sẵn sàng để tạo Push Subscription.',
+      ok: true,
+      pushReady: false,
+      message: 'Đã bật, nhưng máy này chỉ được nhắc khi ứng dụng đang mở.',
     };
   }
+}
 
-  let subscription = await reg.pushManager.getSubscription();
-  if (!subscription) {
-    const applicationServerKey = urlBase64ToUint8Array(VAPID_PUBLIC_KEY.trim());
-    subscription = await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey,
-    });
+/** Làm mới đăng ký khi mở ứng dụng, vì trình duyệt có thể tự đổi địa chỉ nhận. */
+export async function refreshPushDevice() {
+  if (!isDeviceNotifyEnabled()) return;
+  try {
+    await registerPushDevice();
+  } catch (err) {
+    console.warn('[Life OS] Không làm mới được đăng ký thông báo đẩy:', err);
   }
-
-  const keys = extractSubscriptionKeys(subscription);
-  if (!keys.endpoint || !keys.p256dh || !keys.auth) {
-    throw new Error('Dữ liệu PushSubscription không đầy đủ.');
-  }
-
-  const { client, userId } = await getClientAndUser();
-  const deviceName = detectDeviceName();
-
-  const { error: subError } = await client
-    .from(NOTIFY_TABLES.PUSH_SUBSCRIPTIONS)
-    .upsert(
-      {
-        user_id: userId,
-        endpoint: keys.endpoint,
-        p256dh: keys.p256dh,
-        auth: keys.auth,
-        device_name: deviceName,
-      },
-      { onConflict: 'endpoint' }
-    );
-
-  if (subError) {
-    throw new Error(`Không thể lưu thiết bị Web Push: ${subError.message}`);
-  }
-
-  const currentSettings = await getNotifySettings().catch(() => normalizeNotifySettings(null));
-  await saveNotifySettings({ ...currentSettings, web_push_enabled: true });
-
-  return {
-    ok: true,
-    deviceName,
-    message: `Đã bật Web Push trên ${deviceName}.`,
-  };
 }
 
 /**
- * Hủy đăng ký Web Push của thiết bị hiện tại và xóa khỏi `os_push_subscriptions`.
- * @returns {Promise<{ ok: boolean, message: string }>}
+ * Tắt nhắc việc trên máy này; các máy khác vẫn nhận bình thường.
+ * @returns {Promise<{ ok: boolean, message: string, hasOtherDevices: boolean }>}
  */
 export async function unsubscribeWebPush() {
-  let endpointToDelete = '';
+  setDeviceNotifyFlag(false);
 
-  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-    try {
-      const reg =
-        (await navigator.serviceWorker.getRegistration('./')) ||
-        (await navigator.serviceWorker.ready);
-      const subscription = await reg?.pushManager?.getSubscription();
-      if (subscription) {
-        endpointToDelete = subscription.endpoint || '';
-        await subscription.unsubscribe();
-      }
-    } catch (err) {
-      console.warn('[Life OS] Lỗi khi hủy PushSubscription cục bộ:', err);
-    }
+  const endpoint = await getDeviceEndpoint();
+  if (endpoint) {
+    const reg = await navigator.serviceWorker.getRegistration('./');
+    const subscription = await reg?.pushManager?.getSubscription();
+    await subscription?.unsubscribe();
   }
 
   const { client, userId } = await getClientAndUser();
-
-  if (endpointToDelete) {
+  if (endpoint) {
     await client
       .from(NOTIFY_TABLES.PUSH_SUBSCRIPTIONS)
       .delete()
       .eq('user_id', userId)
-      .eq('endpoint', endpointToDelete);
+      .eq('endpoint', endpoint);
   }
 
-  const currentSettings = await getNotifySettings().catch(() => normalizeNotifySettings(null));
-  await saveNotifySettings({ ...currentSettings, web_push_enabled: false });
+  const { data } = await client
+    .from(NOTIFY_TABLES.PUSH_SUBSCRIPTIONS)
+    .select('id')
+    .eq('user_id', userId);
+  const hasOtherDevices = Array.isArray(data) && data.length > 0;
+  await saveWebPushFlag(hasOtherDevices);
 
-  return {
-    ok: true,
-    message: 'Đã tắt Web Push trên thiết bị này.',
-  };
+  return { ok: true, hasOtherDevices, message: 'Đã tắt nhắc việc trên máy này.' };
 }
-

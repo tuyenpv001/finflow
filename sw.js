@@ -65,7 +65,6 @@ self.addEventListener('push', (event) => {
   const options = {
     body: payload.body,
     tag: payload.tag || 'life-os-notify',
-    renotify: Boolean(payload.tag),
     data: {
       action_payload: payload.action_payload || {},
     },

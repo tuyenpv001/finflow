@@ -2,17 +2,24 @@
  * Sách & Flashcard V9 — Independent Dark Neon Life OS App (Zero Audio).
  * Full-viewport #050505 theme with #CCFF00 accent, #F6F4EC paper quotes,
  * Learning Reels (Flashcard 3D, Highlighter Swipe, 5s Reflex), Knowledge Vault & Quick Add.
+ * Lật thẻ rồi vuốt phải = đã thuộc, vuốt trái = ôn lại. Mỗi thẻ chấm một lần mỗi vòng; hết vòng có màn tổng kết.
  */
 
 import { renderOsSwitcherButton } from '../core/os-shell.js';
+import { setGlance } from '../core/os-glance.js';
 import { escapeHtml, refreshIcons } from './components.ui.js';
+import { bindSwipeCards, flySwipeCard, hapticTap, resetSwipeCard } from './swipe.ui.js';
 import {
   STUDY_BOOK_ALL,
   STUDY_JSON_IMPORT_TEMPLATE,
   buildLearningReelsQueue,
+  buildMemoryLadder,
+  buildStudyWeek,
   computeStudyProgressStats,
   extractUniqueBooks,
   filterVaultItems,
+  forecastDueCards,
+  formatNextReviewLabel,
   getStudyItemBookName,
   isCardDueForSrs,
   isReflexQuizCard,
@@ -103,6 +110,10 @@ export function mountStudyApp(container, ctx = {}) {
 
   // Interactive Reels state
   const flippedCardSlideIds = new Set();
+  const doneSlides = new Map(); // slideId -> 'master' | 'again' | 'book' | 'reflex'
+  const nextReviewLabels = new Map(); // slideId -> câu hẹn lần ôn kế tiếp
+  let currentSlideIndex = 0;
+  let hasCelebratedRound = false;
   const inFlightIds = new Set();
   let reflexCombo = 0;
   let activeReflexSlideId = null;
@@ -269,6 +280,10 @@ export function mountStudyApp(container, ctx = {}) {
       maxSlides: 14,
     });
     flippedCardSlideIds.clear();
+    doneSlides.clear();
+    nextReviewLabels.clear();
+    currentSlideIndex = 0;
+    hasCelebratedRound = false;
   }
 
   // ==========================================================================
@@ -389,8 +404,8 @@ export function mountStudyApp(container, ctx = {}) {
     const isFeed = activeView === 'feed';
     const modeBtnCls = (active) =>
       active
-        ? 'min-h-[36px] px-2.5 rounded-[6px] bg-[#CCFF00] text-black text-[12px] sm:text-[13px] font-extrabold whitespace-nowrap shrink-0 transition-all'
-        : 'min-h-[36px] px-2.5 rounded-[6px] text-zinc-400 hover:text-white text-[12px] sm:text-[13px] font-bold whitespace-nowrap shrink-0 transition-all';
+        ? 'min-h-[44px] px-2.5 rounded-[6px] bg-[#CCFF00] text-black text-[12px] sm:text-[13px] font-extrabold whitespace-nowrap shrink-0 transition-all'
+        : 'min-h-[44px] px-2.5 rounded-[6px] text-zinc-400 hover:text-white text-[12px] sm:text-[13px] font-bold whitespace-nowrap shrink-0 transition-all';
 
     return `
       <header class="shrink-0 z-30 w-full pt-[env(safe-area-inset-top)] bg-[#050505]/95 backdrop-blur-md border-b border-zinc-900">
@@ -412,14 +427,14 @@ export function mountStudyApp(container, ctx = {}) {
             >Kho Báu</button>
           </div>
 
-          <div class="flex items-center gap-1.5 shrink-0">
-            <div class="h-10 px-2 rounded-[6px] bg-zinc-900 border border-zinc-800 flex items-center gap-1 whitespace-nowrap shrink-0">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <div class="${stats.currentStreak > 0 ? '' : 'max-[389px]:hidden '}h-10 px-2 rounded-[6px] bg-zinc-900 border border-zinc-800 flex items-center gap-1 whitespace-nowrap min-w-0 overflow-hidden">
               <span
                 data-study-streak-badge
                 class="${stats.currentStreak > 0 ? '' : 'hidden '}text-[12px] font-extrabold text-amber-400 tabular-nums whitespace-nowrap"
               >🔥 ${stats.currentStreak}</span>
-              <span class="w-2 h-2 rounded-full bg-[#CCFF00] shrink-0"></span>
-              <span data-study-xp-text class="font-display text-[12px] sm:text-[13px] font-bold text-[#CCFF00] tabular-nums whitespace-nowrap">${stats.totalXp} XP</span>
+              <span class="max-[389px]:hidden w-2 h-2 rounded-full bg-[#CCFF00] shrink-0"></span>
+              <span data-study-xp-text class="max-[389px]:hidden font-display text-[12px] sm:text-[13px] font-bold text-[#CCFF00] tabular-nums whitespace-nowrap">${stats.totalXp} XP</span>
             </div>
             <button
               type="button"
@@ -475,7 +490,7 @@ export function mountStudyApp(container, ctx = {}) {
             class="${isAllActive ? activeCls : inactiveCls}"
           >
             <i data-lucide="book-open" class="w-3.5 h-3.5 shrink-0"></i>
-            <span>Tất cả sách</span>
+            <span>Tất cả</span>
             <span class="px-1.5 py-0.5 rounded-[4px] ${isAllActive ? 'bg-[#CCFF00] text-black' : 'bg-zinc-900 text-zinc-400'} text-[11px] font-extrabold tabular-nums">${totalCount}</span>
           </button>
           ${bookPillsHtml}
@@ -489,7 +504,7 @@ export function mountStudyApp(container, ctx = {}) {
     return `
       <div class="px-3 py-2 rounded-[6px] bg-zinc-900 border border-[#CCFF00]/40 flex items-center justify-between gap-2">
         <div class="min-w-0 flex-1 flex items-center gap-2">
-          <span class="px-2 py-0.5 rounded-[6px] bg-[#CCFF00] text-black text-[12px] font-extrabold whitespace-nowrap shrink-0">Gap Filler</span>
+          <span class="px-2 py-0.5 rounded-[6px] bg-[#CCFF00] text-black text-[12px] font-extrabold whitespace-nowrap shrink-0">Ôn nhanh</span>
           <span class="text-[13px] text-zinc-200 font-semibold truncate">
             ${gapLabel ? `Trống ${escapeHtml(gapLabel)} • ` : ''}<span data-study-gap-progress class="text-[#CCFF00] font-bold tabular-nums">${gapSessionReviewed}/${suggestedCards} thẻ</span>
           </span>
@@ -497,7 +512,7 @@ export function mountStudyApp(container, ctx = {}) {
         <button
           type="button"
           data-study-back-calendar
-          class="min-h-[36px] px-2.5 rounded-[6px] bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-white text-[13px] font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1 active:scale-95 transition"
+          class="min-h-[44px] px-2.5 rounded-[6px] bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-white text-[13px] font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1 active:scale-95 transition"
         >
           <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
           <span>Lịch</span>
@@ -506,109 +521,159 @@ export function mountStudyApp(container, ctx = {}) {
     `;
   }
 
+  function renderProgressStrip() {
+    if (activeView !== 'feed' || isLoading || schemaMissing || loadError || reelsQueue.length === 0) return '';
+    return `
+      <div data-study-progress class="shrink-0 flex gap-1 px-4 pt-2.5 bg-[#050505]" role="progressbar" aria-label="Tiến độ vòng học" aria-valuemin="0" aria-valuemax="${reelsQueue.length}">
+        ${reelsQueue
+          .map(() => '<span class="h-1 flex-1 rounded-full bg-zinc-800 overflow-hidden"><span class="block h-full w-0 rounded-full transition-all duration-300"></span></span>')
+          .join('')}
+      </div>
+    `;
+  }
+
+  /** Tô các vạch tiến độ: việc đã làm sáng màu, thẻ đang xem sáng nửa vạch. */
+  function updateProgressDom() {
+    const strip = container.querySelector('[data-study-progress]');
+    if (!strip) return;
+    reelsQueue.forEach((slide, idx) => {
+      const fill = strip.children[idx]?.firstElementChild;
+      if (!fill) return;
+      const result = doneSlides.get(slide.id);
+      const color = result === 'again' ? '#fbbf24' : result ? '#CCFF00' : '#a1a1aa';
+      fill.style.backgroundColor = color;
+      fill.style.width = result ? '100%' : idx === currentSlideIndex ? '45%' : idx < currentSlideIndex ? '100%' : '0%';
+      if (!result && idx < currentSlideIndex) fill.style.backgroundColor = '#52525b';
+    });
+    strip.setAttribute('aria-valuenow', String(doneSlides.size));
+  }
+
+  function renderMemoryDots(box, animateLast = false) {
+    const level = Math.max(1, Math.min(5, Number(box) || 1));
+    return `
+      <span class="inline-flex items-center gap-1" role="img" aria-label="Độ nhớ ${level} trên 5">
+        ${[1, 2, 3, 4, 5]
+          .map(
+            (n) =>
+              `<span class="w-2 h-2 rounded-full ${n <= level ? 'bg-[#CCFF00]' : 'bg-zinc-700'} ${
+                animateLast && n === level ? 'memory-dot-new' : ''
+              }"></span>`
+          )
+          .join('')}
+      </span>
+    `;
+  }
+
+  function renderRatedNote(slideId) {
+    const result = doneSlides.get(slideId);
+    if (!result) return '';
+    const isMaster = result === 'master';
+    return `
+      <button type="button" data-study-next class="w-full h-12 shrink-0 rounded-[6px] border text-[15px] font-bold inline-flex items-center justify-center gap-2 active:scale-[0.98] transition ${
+        isMaster ? 'border-[#CCFF00]/50 bg-[#CCFF00]/10 text-[#CCFF00]' : 'border-amber-400/50 bg-amber-400/10 text-amber-300'
+      }">
+        <i data-lucide="${isMaster ? 'check' : 'rotate-ccw'}" class="w-5 h-5"></i>
+        <span>${escapeHtml(nextReviewLabels.get(slideId) || (isMaster ? 'Đã thuộc' : 'Sẽ ôn lại'))}</span>
+      </button>
+    `;
+  }
+
+  function renderFlashcardActions(slide) {
+    if (doneSlides.has(slide.id)) return renderRatedNote(slide.id);
+    const isFlipped = flippedCardSlideIds.has(slide.id);
+    const id = escapeHtml(slide.card.id);
+    return `
+      <button
+        type="button"
+        data-study-reveal
+        class="${isFlipped ? 'hidden ' : ''}w-full h-12 shrink-0 rounded-[6px] bg-[#CCFF00] text-black text-[15px] font-extrabold active:scale-[0.98] transition"
+      >Lật xem nghĩa</button>
+      <div data-study-rate-row class="${isFlipped ? '' : 'hidden '}grid grid-cols-2 gap-2.5 shrink-0">
+        <button
+          type="button"
+          data-study-fc-rate="again"
+          data-card-id="${id}"
+          class="h-12 px-3 rounded-[6px] bg-zinc-900 border border-amber-400/50 text-amber-300 text-[15px] font-bold whitespace-nowrap inline-flex items-center justify-center gap-2 active:scale-95 transition disabled:opacity-50"
+        ><i data-lucide="arrow-left" class="w-4 h-4"></i>Chưa thuộc</button>
+        <button
+          type="button"
+          data-study-fc-rate="master"
+          data-card-id="${id}"
+          class="h-12 px-3 rounded-[6px] bg-[#CCFF00] text-black text-[15px] font-extrabold whitespace-nowrap inline-flex items-center justify-center gap-2 active:scale-95 transition disabled:opacity-50"
+        >Đã thuộc<i data-lucide="arrow-right" class="w-4 h-4"></i></button>
+      </div>
+    `;
+  }
+
   function renderFlashcardSlide(slide, isFirstSlide) {
     const c = slide.card;
     const isFlipped = flippedCardSlideIds.has(slide.id);
-    const isBusy = inFlightIds.has(String(c.id));
     const isSpeaking = isSpeakingDrillCard(c);
+    const editBtn = `
+      <button
+        type="button"
+        data-action="edit"
+        data-edit-type="fc"
+        data-item-id="${escapeHtml(c.id)}"
+        class="w-11 h-11 -mr-2 -mt-2 rounded-[6px] text-zinc-400 inline-flex items-center justify-center shrink-0 active:scale-95 transition"
+        aria-label="Sửa thẻ"
+      ><i data-lucide="pencil" class="w-4 h-4"></i></button>
+    `;
 
     return `
       <section
-        class="study-reel-slide h-full min-h-full snap-start snap-always pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] px-4 flex flex-col justify-between gap-3 relative"
+        class="study-reel-slide h-full min-h-full snap-start snap-always pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] px-4 flex flex-col justify-between gap-3 relative overflow-hidden"
         data-slide-id="${escapeHtml(slide.id)}"
         data-slide-type="flashcard"
         data-card-id="${escapeHtml(c.id)}"
       >
         ${isFirstSlide ? renderGapFillerStrip() : ''}
 
-        <div class="flex items-center justify-between gap-2 text-[13px] text-zinc-400">
-          <span class="font-display font-bold uppercase tracking-widest text-[#CCFF00] whitespace-nowrap shrink-0">${slide.badgeIndex} / ${isSpeaking ? 'LUYỆN NÓI' : 'FLASHCARD 3D'}</span>
-          <div class="flex items-center gap-1.5 min-w-0">
-            ${
-              isSpeaking
-                ? '<span class="px-2 py-0.5 rounded-[6px] bg-[#00F0FF]/15 border border-[#00F0FF]/40 text-[#00F0FF] text-[12px] font-bold whitespace-nowrap shrink-0">LUYỆN NÓI</span>'
-                : ''
-            }
-            ${
-              slide.isDue
-                ? '<span class="px-2 py-0.5 rounded-[6px] bg-[#CCFF00]/15 border border-[#CCFF00]/40 text-[#CCFF00] text-[12px] font-bold whitespace-nowrap shrink-0">Đến hạn</span>'
-                : ''
-            }
-            <span data-fc-box-badge class="px-2 py-0.5 rounded-[6px] bg-zinc-900 border border-zinc-800 text-zinc-300 font-semibold truncate">${escapeHtml(c.deck)} • Box ${c.box}</span>
-          </div>
+        <div class="flex items-center justify-between gap-3 text-[13px]">
+          <span class="min-w-0 truncate font-semibold text-zinc-300">${isSpeaking ? 'Luyện nói' : escapeHtml(c.deck || 'Thẻ nhớ')}${
+            slide.isDue ? ' <span class="text-[#CCFF00]">· đến hạn</span>' : ''
+          }</span>
+          <span class="inline-flex items-center gap-2 shrink-0 text-zinc-400">Độ nhớ <span data-fc-memory>${renderMemoryDots(c.box)}</span></span>
         </div>
 
         <div
           data-study-holo-card
           data-slide-id="${escapeHtml(slide.id)}"
-          class="holo-card relative w-full flex-1 min-h-0 rounded-[6px] border border-zinc-800 p-5 flex flex-col justify-between overflow-hidden cursor-pointer shadow-2xl select-none"
+          class="swipe-card flip-scene ${isFlipped ? 'is-flipped' : ''} relative w-full flex-1 min-h-0 cursor-pointer"
         >
-          <div class="holo-glare absolute inset-0 pointer-events-none"></div>
-
-          <div class="relative z-10 flex items-center justify-between gap-2">
-            <span data-holo-side-label class="px-2.5 py-1 rounded-[6px] bg-zinc-900 border border-zinc-700 text-[12px] font-bold text-zinc-300 uppercase tracking-wider whitespace-nowrap shrink-0">
-              ${isFlipped ? 'Mặt sau • Nghĩa' : 'Mặt trước'}
-            </span>
-            <div class="flex items-center gap-1.5 shrink-0">
-              <span class="px-2 py-0.5 rounded-[6px] bg-zinc-900/90 border border-zinc-800 text-[12px] font-semibold text-zinc-400 whitespace-nowrap shrink-0 tabular-nums">
-                Ôn ${c.reviewCount || 0} lần
-              </span>
-              <button
-                type="button"
-                data-action="edit"
-                data-edit-type="fc"
-                data-item-id="${escapeHtml(c.id)}"
-                class="min-w-[44px] min-h-[44px] h-11 px-2.5 rounded-[6px] bg-zinc-900/90 border border-zinc-700 hover:border-[#CCFF00] text-zinc-200 hover:text-[#CCFF00] text-[12px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0 active:scale-95 transition"
-                aria-label="Sửa thẻ"
-              >
-                <i data-lucide="pencil" class="w-3.5 h-3.5 shrink-0"></i>
-                <span>Sửa</span>
-              </button>
+          <span class="swipe-stamp swipe-stamp-right text-[#CCFF00] bg-black/70" aria-hidden="true">THUỘC</span>
+          <span class="swipe-stamp swipe-stamp-left text-amber-300 bg-black/70" aria-hidden="true">ÔN LẠI</span>
+          <div class="flip-inner">
+            <div data-holo-front class="flip-face holo-card rounded-[6px] border border-zinc-800 p-5 flex flex-col shadow-2xl" ${isFlipped ? 'inert' : ''}>
+              <div class="holo-glare absolute inset-0 pointer-events-none"></div>
+              <div class="relative flex justify-end">${editBtn}</div>
+              <div class="relative my-auto min-h-0 overflow-y-auto no-scrollbar space-y-3">
+                <h2 class="text-[32px] font-extrabold tracking-tight text-white leading-[1.2] break-words">${escapeHtml(c.front)}</h2>
+                ${
+                  c.phonetic
+                    ? `<p class="font-mono text-[15px] text-zinc-400 break-words">${isSpeaking ? '<span class="text-[#00F0FF] font-bold">Nối âm:</span> ' : ''}${escapeHtml(c.phonetic)}</p>`
+                    : ''
+                }
+              </div>
+              <p class="relative pt-3 text-center text-[13px] text-zinc-400">Nhớ lại nghĩa rồi chạm để lật</p>
             </div>
-          </div>
 
-          <div data-holo-front class="${isFlipped ? 'hidden ' : ''}relative z-10 my-auto space-y-3">
-            <h2 class="font-display text-3xl sm:text-4xl font-bold tracking-tight text-white leading-[1.15] break-words">${escapeHtml(c.front)}</h2>
-            ${
-              c.phonetic
-                ? `<p class="font-mono text-[14px] text-zinc-400 break-words">${isSpeaking ? '<span class="text-[#00F0FF] font-bold">Nối âm:</span> ' : ''}${escapeHtml(c.phonetic)}</p>`
-                : ''
-            }
-          </div>
-
-          <div data-holo-back class="${isFlipped ? '' : 'hidden '}relative z-10 my-auto space-y-4">
-            <h2 class="text-2xl sm:text-3xl font-extrabold text-[#CCFF00] leading-tight break-words">${escapeHtml(c.back)}</h2>
-            <div class="p-3.5 rounded-[6px] bg-zinc-900/90 border border-zinc-800">
-              <p class="text-[15px] text-zinc-200 leading-relaxed break-words">
-                ${c.example ? `“${escapeHtml(c.example)}”` : 'Chưa có câu ví dụ cho thẻ này.'}
-              </p>
+            <div data-holo-back class="flip-face flip-face-back holo-card rounded-[6px] border border-[#CCFF00]/40 p-5 flex flex-col shadow-2xl" ${isFlipped ? '' : 'inert'}>
+              <div class="holo-glare absolute inset-0 pointer-events-none"></div>
+              <div class="relative flex items-start justify-between gap-2">
+                <p class="min-w-0 text-[15px] font-semibold text-zinc-300 break-words line-clamp-2">${escapeHtml(c.front)}</p>
+                ${editBtn}
+              </div>
+              <div class="relative my-auto min-h-0 overflow-y-auto no-scrollbar space-y-4">
+                <h2 class="text-[28px] font-extrabold text-[#CCFF00] leading-[1.25] break-words">${escapeHtml(c.back)}</h2>
+                ${c.example ? `<p class="border-l-2 border-zinc-600 pl-3 text-[15px] text-zinc-200 leading-relaxed break-words">${escapeHtml(c.example)}</p>` : ''}
+              </div>
+              <p data-fc-hint class="relative pt-3 text-center text-[13px] text-zinc-400">${doneSlides.has(slide.id) ? '' : 'Vuốt phải nếu đã thuộc, trái để ôn lại'}</p>
             </div>
-          </div>
-
-          <div class="relative z-10 flex items-center justify-between gap-2 text-[13px] text-zinc-500 pt-3 border-t border-zinc-800/80">
-            <span class="whitespace-nowrap">Chạm thẻ để lật</span>
-            <span class="text-zinc-400 font-semibold whitespace-nowrap">Vuốt lên để tiếp ↓</span>
           </div>
         </div>
 
-        <div class="grid grid-cols-2 gap-2.5 shrink-0">
-          <button
-            type="button"
-            data-study-fc-rate="again"
-            data-card-id="${escapeHtml(c.id)}"
-            data-slide-id="${escapeHtml(slide.id)}"
-            ${isBusy ? 'disabled' : ''}
-            class="min-h-[48px] h-12 px-3 rounded-[6px] bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-zinc-200 text-[15px] font-bold whitespace-nowrap active:scale-95 transition-all disabled:opacity-50"
-          >Chưa thuộc</button>
-          <button
-            type="button"
-            data-study-fc-rate="master"
-            data-card-id="${escapeHtml(c.id)}"
-            data-slide-id="${escapeHtml(slide.id)}"
-            ${isBusy ? 'disabled' : ''}
-            class="min-h-[48px] h-12 px-3 rounded-[6px] bg-[#CCFF00] hover:bg-[#d9ff33] text-black text-[15px] font-extrabold whitespace-nowrap active:scale-95 transition-all disabled:opacity-50"
-          >Đã thuộc (+20 XP)</button>
-        </div>
+        <div data-fc-actions class="shrink-0">${renderFlashcardActions(slide)}</div>
       </section>
     `;
   }
@@ -638,8 +703,8 @@ export function mountStudyApp(container, ctx = {}) {
       >
         ${isFirstSlide ? renderGapFillerStrip() : ''}
 
-        <div class="flex items-center justify-between text-[13px] text-zinc-500 border-b border-zinc-300/80 pb-2 gap-2">
-          <span class="font-display font-bold uppercase tracking-widest text-zinc-900 whitespace-nowrap shrink-0">${slide.badgeIndex} / TRANG SÁCH</span>
+        <div class="flex items-center justify-between text-[13px] text-zinc-600 border-b border-zinc-300/80 pb-2 gap-2">
+          <span class="font-display font-bold uppercase tracking-widest text-zinc-900 whitespace-nowrap shrink-0">Trang sách</span>
           <div class="flex items-center gap-1.5 min-w-0">
             <span class="font-semibold text-zinc-700 truncate">${escapeHtml(b.bookTitle)}</span>
             <button
@@ -657,7 +722,7 @@ export function mountStudyApp(container, ctx = {}) {
         </div>
 
         <div class="my-auto min-h-0 space-y-4 relative py-2 overflow-y-auto no-scrollbar">
-          <p class="text-[13px] font-bold uppercase tracking-widest text-zinc-500 truncate">${escapeHtml(b.chapterLabel || 'Ý đúc kết cốt lõi')}</p>
+          <p class="text-[13px] font-bold uppercase tracking-widest text-zinc-600 truncate">${escapeHtml(b.chapterLabel || 'Ý đúc kết cốt lõi')}</p>
 
           <blockquote class="font-book text-[22px] sm:text-[24px] leading-[1.38] text-zinc-900 font-semibold break-words">
             “${quoteMarkup}”
@@ -697,7 +762,7 @@ export function mountStudyApp(container, ctx = {}) {
           class="w-full min-h-[48px] h-12 px-4 rounded-[6px] bg-zinc-950 text-[#CCFF00] text-[15px] font-extrabold flex items-center justify-center gap-2 active:scale-95 transition-all shadow-lg whitespace-nowrap shrink-0 disabled:opacity-60"
         >
           <i data-lucide="highlighter" class="w-5 h-5 shrink-0"></i>
-          <span data-study-hl-btn-label>${isAlreadyHighlighted ? 'Đã quẹt dạ quang • Lướt tiếp ↓' : 'Quẹt bút dạ quang (+25 XP)'}</span>
+          <span data-study-hl-btn-label>${isAlreadyHighlighted ? 'Đã lưu, lướt tiếp' : 'Quẹt bút dạ quang'}</span>
         </button>
       </section>
     `;
@@ -715,9 +780,9 @@ export function mountStudyApp(container, ctx = {}) {
         ${isFirstSlide ? renderGapFillerStrip() : ''}
 
         <div class="flex items-center justify-between text-[13px] gap-2">
-          <span class="font-display font-bold uppercase tracking-widest text-[#00F0FF] whitespace-nowrap shrink-0">${slide.badgeIndex} / PHẢN XẠ 5 GIÂY</span>
+          <span class="font-display font-bold uppercase tracking-widest text-[#00F0FF] whitespace-nowrap shrink-0">Phản xạ 5 giây</span>
           <span data-study-reflex-combo class="px-2.5 py-0.5 rounded-[6px] bg-zinc-900 border border-zinc-800 text-[#CCFF00] font-bold tabular-nums whitespace-nowrap shrink-0">
-            COMBO x${Math.max(1, reflexCombo)}${reflexCombo >= 2 ? ' 🔥' : ''}
+            ${reflexCombo > 0 ? `Đúng liền ${reflexCombo}` : 'Câu đầu'}
           </span>
         </div>
 
@@ -727,7 +792,7 @@ export function mountStudyApp(container, ctx = {}) {
           </div>
 
           <div class="space-y-2 py-2">
-            <p class="text-[13px] font-bold uppercase tracking-widest text-zinc-500">
+            <p class="text-[13px] font-bold uppercase tracking-widest text-zinc-400">
               ${isCustomQuiz ? `Phản xạ • ${escapeHtml(deck || 'Quiz')}` : 'Chọn nghĩa đúng thật nhanh'}
             </p>
             <h2 class="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight break-words">${escapeHtml(target.front)}</h2>
@@ -772,51 +837,148 @@ export function mountStudyApp(container, ctx = {}) {
           </div>
         </div>
 
-        <p class="text-center text-[13px] text-zinc-500 whitespace-nowrap">Vuốt lên để tiếp tục vòng học ↓</p>
+        <button type="button" data-study-next class="h-11 w-full shrink-0 text-center text-[13px] font-semibold text-zinc-400">Bỏ qua câu này</button>
       </section>
+    `;
+  }
+
+  function renderWeekRow() {
+    return `
+      <div class="grid grid-cols-7 gap-1.5" role="img" aria-label="Các ngày đã học trong tuần">
+        ${buildStudyWeek(dailyLogs, new Date())
+          .map(
+            (d) => `
+              <div class="flex flex-col items-center gap-1.5">
+                <span class="w-9 h-9 rounded-[6px] inline-flex items-center justify-center ${
+                  d.studied
+                    ? 'bg-[#CCFF00] text-black'
+                    : d.isToday
+                      ? 'border-2 border-[#CCFF00]'
+                      : d.isFuture
+                        ? 'border border-dashed border-zinc-700'
+                        : 'bg-zinc-900'
+                }">${d.studied ? '<i data-lucide="check" class="w-5 h-5 stroke-[3]"></i>' : ''}</span>
+                <span class="text-[13px] ${d.isToday ? 'font-bold text-white' : 'text-zinc-400'}">${d.label}</span>
+              </div>
+            `
+          )
+          .join('')}
+      </div>
+    `;
+  }
+
+  function renderClosingContent(stats) {
+    const results = [...doneSlides.values()];
+    const mastered = results.filter((r) => r === 'master').length;
+    const again = results.filter((r) => r === 'again').length;
+    const others = results.length - mastered - again;
+    const forecast = forecastDueCards(flashcards, new Date());
+    const hasDone = results.length > 0;
+    const isCaughtUp = forecast.dueNow === 0;
+
+    const tiles = [
+      [mastered, 'đã thuộc', 'text-[#CCFF00]'],
+      [again, 'sẽ ôn lại', 'text-amber-300'],
+      [others, 'ý sách, phản xạ', 'text-[#00F0FF]'],
+    ];
+
+    return `
+      <div class="w-full max-w-sm space-y-6">
+        <div class="space-y-1.5 text-center">
+          <h3 class="text-[28px] font-extrabold leading-tight text-white">${hasDone ? 'Xong một vòng' : 'Hết vòng này rồi'}</h3>
+          <p class="text-[15px] text-zinc-300">${
+            stats.currentStreak > 0
+              ? `Ngày thứ <span class="font-bold text-amber-300 tabular-nums">${stats.currentStreak}</span> liên tiếp, hôm nay <span class="font-bold text-[#CCFF00] tabular-nums">${stats.todayXp} XP</span>`
+              : 'Chấm một thẻ để bắt đầu chuỗi ngày học.'
+          }</p>
+        </div>
+
+        ${
+          hasDone
+            ? `<div class="grid grid-cols-3 gap-2">${tiles
+                .map(
+                  ([n, label, cls]) => `
+                    <div class="rounded-[6px] bg-zinc-900 px-2 py-3 text-center">
+                      <p class="font-display text-[28px] font-bold leading-none tabular-nums ${cls}">${n}</p>
+                      <p class="mt-1.5 text-[13px] leading-tight text-zinc-300">${label}</p>
+                    </div>`
+                )
+                .join('')}</div>`
+            : ''
+        }
+
+        ${renderWeekRow()}
+
+        <p class="text-center text-[15px] leading-relaxed text-zinc-300">${
+          isCaughtUp && forecast.dueLaterToday > 0
+            ? `<span class="font-bold text-white">${forecast.dueLaterToday} thẻ</span> chưa thuộc sẽ quay lại sau ít phút.`
+            : isCaughtUp
+            ? forecast.dueTomorrow > 0
+              ? `Hết thẻ đến hạn. Nghỉ được rồi, mai có <span class="font-bold text-white">${forecast.dueTomorrow} thẻ</span> chờ bạn.`
+              : 'Hết thẻ đến hạn. Nghỉ được rồi.'
+            : `Còn <span class="font-bold text-white">${forecast.dueNow} thẻ</span> đến hạn hôm nay.`
+        }</p>
+
+        <div class="space-y-2.5">
+          <button
+            type="button"
+            data-study-rebuild-reels
+            class="w-full h-12 px-4 rounded-[6px] text-[15px] font-extrabold active:scale-[0.98] transition ${
+              isCaughtUp ? 'bg-zinc-900 border border-zinc-700 text-white' : 'bg-[#CCFF00] text-black'
+            }"
+          >${isCaughtUp ? 'Học thêm một vòng' : 'Ôn tiếp'}</button>
+          ${
+            isGapFiller
+              ? `<button type="button" data-study-back-calendar class="w-full h-12 px-4 rounded-[6px] text-[15px] font-bold active:scale-[0.98] transition ${
+                  isCaughtUp ? 'bg-[#CCFF00] text-black' : 'bg-zinc-900 border border-zinc-700 text-white'
+                }">Về Lịch</button>`
+              : `<button type="button" data-study-view="vault" class="w-full h-12 px-4 rounded-[6px] text-zinc-300 text-[15px] font-bold">Xem kho thẻ</button>`
+          }
+        </div>
+      </div>
     `;
   }
 
   function renderClosingSlide(stats) {
     return `
-      <section class="study-reel-slide h-full min-h-full snap-start snap-always pt-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] px-4 flex flex-col items-center justify-center bg-[#050505] text-center">
-        <div class="w-full max-w-sm p-5 rounded-[6px] bg-zinc-950 border border-zinc-800 space-y-4">
-          <div class="w-12 h-12 rounded-[6px] bg-[#CCFF00] text-black mx-auto flex items-center justify-center">
-            <i data-lucide="sparkles" class="w-6 h-6"></i>
-          </div>
-          <div class="space-y-1">
-            <h3 class="font-display text-xl font-bold text-white">Hoàn tất vòng lướt học!</h3>
-            <p class="text-[14px] text-zinc-400 leading-relaxed">
-              Hôm nay bạn đã kiếm <span class="text-[#CCFF00] font-bold tabular-nums">${stats.todayXp} XP</span> • Chuỗi <span class="text-amber-400 font-bold tabular-nums">${stats.currentStreak} ngày</span>.
-            </p>
-          </div>
-
-          <div class="space-y-2.5 pt-1">
-            <button
-              type="button"
-              data-study-rebuild-reels
-              class="w-full min-h-[48px] h-12 px-4 rounded-[6px] bg-[#CCFF00] hover:bg-[#d9ff33] text-black text-[15px] font-extrabold whitespace-nowrap active:scale-95 transition"
-            >↑ Tạo vòng lướt mới</button>
-            <button
-              type="button"
-              data-study-view="vault"
-              class="w-full min-h-[44px] h-11 px-4 rounded-[6px] bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-zinc-200 text-[14px] font-bold whitespace-nowrap active:scale-95 transition"
-            >Mở Kho Báu Tri Thức</button>
-            ${
-              isGapFiller
-                ? `
-                  <button
-                    type="button"
-                    data-study-back-calendar
-                    class="w-full min-h-[44px] h-11 px-4 rounded-[6px] bg-zinc-900 border border-zinc-800 text-zinc-300 text-[14px] font-bold whitespace-nowrap active:scale-95 transition"
-                  >Quay lại Lịch &amp; Bảo Trì</button>
-                `
-                : ''
-            }
-          </div>
-        </div>
+      <section data-slide-type="closing" class="study-reel-slide h-full min-h-full snap-start snap-always overflow-y-auto no-scrollbar py-6 px-4 flex flex-col items-center bg-[#050505] [&>*]:my-auto">
+        <div data-study-closing class="w-full flex justify-center">${renderClosingContent(stats)}</div>
       </section>
     `;
+  }
+
+  function updateClosingDom() {
+    const el = container.querySelector('[data-study-closing]');
+    if (!el) return;
+    el.innerHTML = renderClosingContent(getProgressStats());
+    refreshIcons(el);
+  }
+
+  function markSlideDone(slideId, result) {
+    if (!slideId) return;
+    doneSlides.set(slideId, result);
+    updateProgressDom();
+    updateClosingDom();
+    updateGlance();
+  }
+
+  function updateGlance() {
+    if (isLoading || schemaMissing || loadError) return;
+    const { dueNow } = forecastDueCards(flashcards, new Date());
+    setGlance('study', dueNow > 0 ? `${dueNow} thẻ đến hạn` : flashcards.length ? 'Hết thẻ đến hạn' : 'Chưa có thẻ nào');
+  }
+
+  function onFeedScroll(event) {
+    const feed = event.currentTarget;
+    const nextIndex = Math.round(feed.scrollTop / Math.max(1, feed.clientHeight));
+    if (nextIndex === currentSlideIndex) return;
+    currentSlideIndex = nextIndex;
+    updateProgressDom();
+    if (nextIndex >= reelsQueue.length && doneSlides.size > 0 && !hasCelebratedRound) {
+      hasCelebratedRound = true;
+      hapticTap(30);
+      trackTimeout(() => spawnConfetti(container.querySelector('[data-study-closing] h3')), 250);
+    }
   }
 
   function renderFeedView(stats) {
@@ -873,7 +1035,7 @@ export function mountStudyApp(container, ctx = {}) {
                 type="button"
                 data-study-open-import
                 class="w-full min-h-[44px] h-11 px-4 rounded-[6px] bg-zinc-900 border border-[#CCFF00]/40 hover:border-[#CCFF00] text-[#CCFF00] text-[14px] font-bold whitespace-nowrap active:scale-95 transition"
-              >Import hàng loạt từ JSON</button>
+              >Nhập nhiều thẻ từ tệp</button>
             </div>
           </div>
         </main>
@@ -895,6 +1057,42 @@ export function mountStudyApp(container, ctx = {}) {
         ${slidesHtml}
         ${renderClosingSlide(stats)}
       </main>
+    `;
+  }
+
+  function renderMemoryCard(vaultStats) {
+    const cards = selectedBook === STUDY_BOOK_ALL ? flashcards : filterVaultItems({ flashcards, selectedBook }).flashcards;
+    if (!cards.length) return '';
+    const ladder = buildMemoryLadder(cards);
+    const max = Math.max(1, ...ladder.map((step) => step.count));
+    const strong = ladder[3].count + ladder[4].count;
+    const colors = ['#fb7185', '#fbbf24', '#facc15', '#a3e635', '#CCFF00'];
+    return `
+      <section class="rounded-[6px] border border-zinc-800 bg-zinc-950 p-4 space-y-4">
+        <div>
+          <h2 class="text-[17px] font-extrabold text-white">Trí nhớ của bạn</h2>
+          <p class="mt-0.5 text-[13px] text-zinc-300">${
+            strong > 0 ? `${strong} trong ${cards.length} thẻ đã nhớ chắc` : `${cards.length} thẻ đang được luyện`
+          }</p>
+        </div>
+        <div class="flex items-end gap-2" role="img" aria-label="Số thẻ theo độ nhớ từ mới đến nhớ chắc: ${ladder.map((step) => step.count).join(', ')}">
+          ${ladder
+            .map(
+              (step, idx) => `
+                <div class="flex flex-1 flex-col items-center gap-1.5">
+                  <span class="font-display text-[15px] font-bold tabular-nums ${step.count ? 'text-white' : 'text-zinc-400'}">${step.count}</span>
+                  <span class="grow-up w-full rounded-[4px]" style="height:${step.count ? 14 + Math.round((step.count / max) * 58) : 4}px;background:${step.count ? colors[idx] : '#27272a'};animation-delay:${idx * 60}ms"></span>
+                </div>`
+            )
+            .join('')}
+        </div>
+        <div class="flex justify-between text-[13px] text-zinc-400"><span>Mới</span><span>Nhớ chắc</span></div>
+        ${
+          vaultStats.dueCount > 0
+            ? `<button type="button" data-study-view="feed" class="h-12 w-full rounded-[6px] bg-[#CCFF00] text-black text-[15px] font-extrabold active:scale-[0.98] transition">Ôn ${vaultStats.dueCount} thẻ đến hạn</button>`
+            : '<p class="text-[13px] font-semibold text-[#CCFF00]">Hết thẻ đến hạn hôm nay</p>'
+        }
+      </section>
     `;
   }
 
@@ -925,7 +1123,7 @@ export function mountStudyApp(container, ctx = {}) {
           cardBodyHtml = `
             <div class="flex items-center gap-1.5 flex-wrap">
               <span class="px-1.5 py-0.5 rounded-[6px] bg-[#00F0FF]/15 text-[#00F0FF] text-[12px] font-extrabold whitespace-nowrap shrink-0">PHẢN XẠ 5S</span>
-              <span class="px-1.5 py-0.5 rounded-[6px] bg-[#CCFF00]/15 text-[#CCFF00] text-[12px] font-extrabold whitespace-nowrap shrink-0">BOX ${c.box}</span>
+              ${renderMemoryDots(c.box)}
               <span class="px-1.5 py-0.5 rounded-[6px] bg-zinc-800 text-zinc-300 text-[12px] font-semibold whitespace-nowrap shrink-0">${escapeHtml(c.deck)}</span>
               ${due ? '<span class="px-1.5 py-0.5 rounded-[6px] bg-amber-500/20 text-amber-300 text-[12px] font-bold whitespace-nowrap shrink-0">Đến hạn</span>' : ''}
             </div>
@@ -953,7 +1151,7 @@ export function mountStudyApp(container, ctx = {}) {
           cardBodyHtml = `
             <div class="flex items-center gap-1.5 flex-wrap">
               <span class="px-1.5 py-0.5 rounded-[6px] bg-[#00F0FF]/15 text-[#00F0FF] text-[12px] font-extrabold whitespace-nowrap shrink-0">LUYỆN NÓI</span>
-              <span class="px-1.5 py-0.5 rounded-[6px] bg-[#CCFF00]/15 text-[#CCFF00] text-[12px] font-extrabold whitespace-nowrap shrink-0">BOX ${c.box}</span>
+              ${renderMemoryDots(c.box)}
               <span class="px-1.5 py-0.5 rounded-[6px] bg-zinc-800 text-zinc-300 text-[12px] font-semibold whitespace-nowrap shrink-0">${escapeHtml(c.deck)}</span>
               ${due ? '<span class="px-1.5 py-0.5 rounded-[6px] bg-amber-500/20 text-amber-300 text-[12px] font-bold whitespace-nowrap shrink-0">Đến hạn</span>' : ''}
             </div>
@@ -968,13 +1166,13 @@ export function mountStudyApp(container, ctx = {}) {
         } else {
           cardBodyHtml = `
             <div class="flex items-center gap-1.5 flex-wrap">
-              <span class="px-1.5 py-0.5 rounded-[6px] bg-[#CCFF00]/15 text-[#CCFF00] text-[12px] font-extrabold whitespace-nowrap shrink-0">BOX ${c.box}</span>
+              ${renderMemoryDots(c.box)}
               <span class="px-1.5 py-0.5 rounded-[6px] bg-zinc-800 text-zinc-300 text-[12px] font-semibold whitespace-nowrap shrink-0">${escapeHtml(c.deck)}</span>
               ${due ? '<span class="px-1.5 py-0.5 rounded-[6px] bg-amber-500/20 text-amber-300 text-[12px] font-bold whitespace-nowrap shrink-0">Đến hạn</span>' : ''}
             </div>
             <h4 class="text-[15px] font-bold text-white break-words pt-1">${escapeHtml(c.front)}</h4>
             <p class="text-[14px] text-zinc-300 break-words">${escapeHtml(c.back)}</p>
-            ${c.phonetic ? `<p class="text-[13px] font-mono text-zinc-500 break-words">${escapeHtml(c.phonetic)}</p>` : ''}
+            ${c.phonetic ? `<p class="text-[13px] font-mono text-zinc-400 break-words">${escapeHtml(c.phonetic)}</p>` : ''}
           `;
         }
 
@@ -989,7 +1187,7 @@ export function mountStudyApp(container, ctx = {}) {
               <button
                 type="button"
                 data-study-focus-item="${escapeHtml(c.id)}"
-                class="min-h-[36px] h-9 px-3 rounded-[6px] bg-[#CCFF00]/15 hover:bg-[#CCFF00]/25 text-[#CCFF00] text-[13px] font-bold whitespace-nowrap shrink-0 active:scale-95 transition"
+                class="min-h-[44px] h-11 px-3 rounded-[6px] bg-[#CCFF00]/15 hover:bg-[#CCFF00]/25 text-[#CCFF00] text-[13px] font-bold whitespace-nowrap shrink-0 active:scale-95 transition"
               >Ôn ngay</button>
               <button
                 type="button"
@@ -1001,7 +1199,7 @@ export function mountStudyApp(container, ctx = {}) {
               <button
                 type="button"
                 data-study-delete-fc="${escapeHtml(c.id)}"
-                class="min-w-[36px] min-h-[36px] h-9 px-2.5 rounded-[6px] bg-zinc-800 hover:bg-rose-500/20 hover:text-rose-400 text-zinc-400 text-[13px] font-semibold whitespace-nowrap shrink-0 active:scale-95 transition"
+                class="min-w-[44px] min-h-[44px] h-11 px-2.5 rounded-[6px] bg-zinc-800 hover:bg-rose-500/20 hover:text-rose-400 text-zinc-400 text-[13px] font-semibold whitespace-nowrap shrink-0 active:scale-95 transition"
               >Xóa</button>
             </div>
           </div>
@@ -1029,7 +1227,7 @@ export function mountStudyApp(container, ctx = {}) {
               <button
                 type="button"
                 data-study-focus-item="${escapeHtml(b.id)}"
-                class="min-h-[36px] h-9 px-3 rounded-[6px] bg-zinc-950 text-[#CCFF00] text-[13px] font-bold whitespace-nowrap shrink-0 active:scale-95 transition"
+                class="min-h-[44px] h-11 px-3 rounded-[6px] bg-zinc-950 text-[#CCFF00] text-[13px] font-bold whitespace-nowrap shrink-0 active:scale-95 transition"
               >Đọc lại</button>
               <button
                 type="button"
@@ -1041,7 +1239,7 @@ export function mountStudyApp(container, ctx = {}) {
               <button
                 type="button"
                 data-study-delete-bk="${escapeHtml(b.id)}"
-                class="min-w-[36px] min-h-[36px] h-9 px-2.5 rounded-[6px] bg-white border border-zinc-300 hover:border-rose-400 hover:text-rose-600 text-zinc-600 text-[13px] font-semibold whitespace-nowrap shrink-0 active:scale-95 transition"
+                class="min-w-[44px] min-h-[44px] h-11 px-2.5 rounded-[6px] bg-white border border-zinc-300 hover:border-rose-400 hover:text-rose-600 text-zinc-600 text-[13px] font-semibold whitespace-nowrap shrink-0 active:scale-95 transition"
               >Xóa</button>
             </div>
           </div>
@@ -1067,28 +1265,17 @@ export function mountStudyApp(container, ctx = {}) {
       <main id="study-view-vault" class="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden px-4 pt-4 pb-[max(2.5rem,env(safe-area-inset-bottom))] space-y-4">
         ${renderGapFillerStrip()}
 
-        <div class="grid grid-cols-2 gap-3">
-          <div class="p-4 rounded-[6px] bg-[#CCFF00] text-black space-y-1">
-            <p class="text-[13px] font-extrabold uppercase tracking-wider opacity-75 truncate">Flashcard</p>
-            <p class="font-display text-3xl font-bold tabular-nums">${filtered.stats.totalFlashcards}</p>
-            <p class="text-[13px] font-bold truncate">${filtered.stats.dueCount} thẻ đến hạn SRS</p>
-          </div>
-          <div class="p-4 rounded-[6px] bg-[#F6F4EC] text-zinc-950 space-y-1">
-            <p class="text-[13px] font-extrabold uppercase tracking-wider opacity-65 truncate">Đúc kết sách</p>
-            <p class="font-display text-3xl font-bold tabular-nums">${filtered.stats.totalBooks}</p>
-            <p class="text-[13px] font-bold truncate">${filtered.stats.highlightedCount} ý đã quẹt dạ quang</p>
-          </div>
-        </div>
+        ${renderMemoryCard(filtered.stats)}
 
         <div class="space-y-2.5">
           <div class="flex items-center gap-2">
             <div class="relative flex-1 min-w-0">
-              <i data-lucide="search" class="w-4 h-4 text-zinc-500 absolute left-3.5 top-3.5 pointer-events-none"></i>
+              <i data-lucide="search" class="w-4 h-4 text-zinc-400 absolute left-3.5 top-3.5 pointer-events-none"></i>
               <input
                 id="study-vault-search"
                 type="text"
                 value="${escapeHtml(vaultSearchQuery)}"
-                placeholder="Tìm từ vựng, tên sách, ý đúc kết..."
+                placeholder="Tìm từ, tên sách"
                 class="w-full h-11 pl-10 pr-4 rounded-[6px] bg-zinc-900 border border-zinc-800 text-white text-base focus:outline-none focus:border-[#CCFF00]"
               />
             </div>
@@ -1098,14 +1285,14 @@ export function mountStudyApp(container, ctx = {}) {
               class="min-h-[44px] h-11 px-3 rounded-[6px] bg-[#CCFF00]/15 border border-[#CCFF00]/40 hover:bg-[#CCFF00]/25 text-[#CCFF00] text-[13px] font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-95 transition"
             >
               <i data-lucide="file-json" class="w-4 h-4 shrink-0"></i>
-              <span>Import JSON</span>
+              <span>Nhập tệp</span>
             </button>
           </div>
 
           <div class="flex items-center gap-2 overflow-x-auto no-scrollbar">
             <button type="button" data-study-vault-filter="all" class="${filterBtnCls('all')}">Tất cả</button>
-            <button type="button" data-study-vault-filter="flashcard" class="${filterBtnCls('flashcard')}">Flashcard</button>
-            <button type="button" data-study-vault-filter="book" class="${filterBtnCls('book')}">Sổ Tay Sách</button>
+            <button type="button" data-study-vault-filter="flashcard" class="${filterBtnCls('flashcard')}">Thẻ nhớ ${filtered.stats.totalFlashcards}</button>
+            <button type="button" data-study-vault-filter="book" class="${filterBtnCls('book')}">Ý sách ${filtered.stats.totalBooks}</button>
             ${
               filtered.stats.totalReflexQuizzes > 0
                 ? `<button type="button" data-study-vault-filter="reflex" class="${filterBtnCls('reflex')}">Phản xạ</button>`
@@ -1636,7 +1823,7 @@ export function mountStudyApp(container, ctx = {}) {
             <div class="w-11 h-11 rounded-[6px] bg-[#CCFF00]/15 text-[#CCFF00] mx-auto flex items-center justify-center">
               <i data-lucide="loader-2" class="w-5 h-5 ff-spin"></i>
             </div>
-            <p class="text-[15px] font-semibold text-zinc-300">Đang tải Sách &amp; Flashcard...</p>
+            <p class="text-[15px] font-semibold text-zinc-300">Đang chuẩn bị vòng học...</p>
           </div>
         </main>
       `;
@@ -1684,13 +1871,18 @@ export function mountStudyApp(container, ctx = {}) {
     appShellEl.innerHTML = `
       ${renderHeader(stats)}
       ${renderBookFilterBar()}
+      ${renderProgressStrip()}
       ${bodyMarkup}
     `;
 
     refreshIcons(appShellEl);
     if (!isLoading && !schemaMissing && !loadError && activeView === 'feed') {
       setupReflexObserver();
+      container.querySelector('#study-view-feed')?.addEventListener('scroll', onFeedScroll, { passive: true });
     }
+    currentSlideIndex = 0;
+    updateProgressDom();
+    updateGlance();
   }
 
   function renderVaultListOnly() {
@@ -1760,8 +1952,14 @@ export function mountStudyApp(container, ctx = {}) {
     if (!card) return;
 
     const slideEl = btnEl?.closest('.study-reel-slide');
+    const slideId = slideEl?.getAttribute('data-slide-id') || '';
+    const cardEl = slideEl?.querySelector('[data-study-holo-card]');
+    const buttons = slideEl?.querySelectorAll('[data-study-fc-rate]') || [];
     inFlightIds.add(idKey);
-    if (btnEl) btnEl.disabled = true;
+    buttons.forEach((btn) => {
+      btn.disabled = true;
+    });
+    if (cardEl && !prefersReducedMotion()) flySwipeCard(cardEl, rating === 'again' ? 'left' : 'right');
 
     try {
       const res = await recordFlashcardReview(card, rating, {
@@ -1777,26 +1975,38 @@ export function mountStudyApp(container, ctx = {}) {
       if (isGapFiller) gapSessionReviewed += 1;
       updateHeaderStatsDom();
 
-      const badge = slideEl?.querySelector('[data-fc-box-badge]');
-      if (badge) {
-        badge.textContent = `${res.card.deck} • Box ${res.card.box}`;
-      }
+      const memoryEl = slideEl?.querySelector('[data-fc-memory]');
+      if (memoryEl) memoryEl.innerHTML = renderMemoryDots(res.card.box, true);
 
+      nextReviewLabels.set(slideId, formatNextReviewLabel(res.card.intervalDays));
+      markSlideDone(slideId, rating === 'again' ? 'again' : 'master');
       if (res.xpAwarded > 0) {
         spawnXpFloat(res.xpAwarded, btnEl);
         spawnConfetti(btnEl);
-      } else {
-        notifyToast('Đã hẹn ôn lại thẻ sau 10 phút.', 'info');
+      }
+      const hintEl = slideEl?.querySelector('[data-fc-hint]');
+      if (hintEl) hintEl.textContent = '';
+      const actionsEl = slideEl?.querySelector('[data-fc-actions]');
+      if (actionsEl) {
+        actionsEl.innerHTML = renderRatedNote(slideId);
+        refreshIcons(actionsEl);
       }
 
       trackTimeout(() => {
         scrollToNextSlide(slideEl);
-      }, 360);
+      }, 620);
+      // Trả thẻ về chỗ cũ sau khi đã lướt qua, để kéo ngược lên vẫn xem lại được.
+      trackTimeout(() => {
+        if (cardEl) resetSwipeCard(cardEl);
+      }, 1300);
     } catch (err) {
+      if (cardEl) resetSwipeCard(cardEl);
       notifyToast(err?.message || 'Không thể lưu tiến độ thẻ.', 'error');
     } finally {
       inFlightIds.delete(idKey);
-      if (isMounted && btnEl) btnEl.disabled = false;
+      buttons.forEach((btn) => {
+        btn.disabled = false;
+      });
     }
   }
 
@@ -1834,9 +2044,9 @@ export function mountStudyApp(container, ctx = {}) {
       mergeDailyLogIntoState(res.dailyLog);
       updateHeaderStatsDom();
 
-      if (labelEl) {
-        labelEl.textContent = 'Đã quẹt dạ quang • Lướt tiếp ↓';
-      }
+      markSlideDone(slideEl?.getAttribute('data-slide-id'), 'book');
+      hapticTap(20);
+      if (labelEl) labelEl.textContent = 'Đã lưu, lướt tiếp';
 
       trackTimeout(() => {
         if (stampEl) {
@@ -1870,11 +2080,13 @@ export function mountStudyApp(container, ctx = {}) {
       slideEl.dataset.reflexResolved = 'true';
       stopReflexCountdown();
       reflexCombo += 1;
+      markSlideDone(slideEl.getAttribute('data-slide-id'), 'reflex');
+      hapticTap(20);
 
       optBtn.className =
         'min-h-[56px] px-4 py-2.5 rounded-[6px] bg-[#CCFF00] border-2 border-[#CCFF00] text-black text-[16px] font-extrabold transition-all break-words';
       if (comboEl) {
-        comboEl.textContent = `COMBO x${reflexCombo}${reflexCombo >= 2 ? ' 🔥' : ''}`;
+        comboEl.textContent = `Đúng liền ${reflexCombo}${reflexCombo >= 2 ? ' 🔥' : ''}`;
       }
 
       spawnXpFloat(30, optBtn);
@@ -1890,6 +2102,7 @@ export function mountStudyApp(container, ctx = {}) {
           if (!isMounted) return;
           mergeDailyLogIntoState(res.dailyLog);
           updateHeaderStatsDom();
+          updateClosingDom();
         })
         .catch(() => {});
 
@@ -1898,7 +2111,7 @@ export function mountStudyApp(container, ctx = {}) {
       }, expEl ? 1400 : 650);
     } else {
       reflexCombo = 0;
-      if (comboEl) comboEl.textContent = 'COMBO x1';
+      if (comboEl) comboEl.textContent = 'Thử lại nhé';
       optBtn.classList.remove('study-shake', 'border-zinc-800');
       void optBtn.offsetWidth;
       optBtn.classList.add('border-rose-500', 'bg-rose-500/20', 'text-rose-300', 'study-shake');
@@ -2259,18 +2472,31 @@ export function mountStudyApp(container, ctx = {}) {
     }
 
     // 3D Holo Flip
-    const holoCard = target.closest('[data-study-holo-card]');
+    const revealBtn = target.closest('[data-study-reveal]');
+    const holoCard = revealBtn
+      ? revealBtn.closest('.study-reel-slide')?.querySelector('[data-study-holo-card]')
+      : target.closest('[data-study-holo-card]');
     if (holoCard) {
       const slideId = holoCard.getAttribute('data-slide-id');
       if (slideId) {
         const nextFlipped = !flippedCardSlideIds.has(slideId);
         if (nextFlipped) flippedCardSlideIds.add(slideId);
         else flippedCardSlideIds.delete(slideId);
-        holoCard.querySelector('[data-holo-front]')?.classList.toggle('hidden', nextFlipped);
-        holoCard.querySelector('[data-holo-back]')?.classList.toggle('hidden', !nextFlipped);
-        const sideLbl = holoCard.querySelector('[data-holo-side-label]');
-        if (sideLbl) sideLbl.textContent = nextFlipped ? 'Mặt sau • Nghĩa' : 'Mặt trước';
+        holoCard.classList.toggle('is-flipped', nextFlipped);
+        holoCard.querySelector('[data-holo-front]')?.toggleAttribute('inert', nextFlipped);
+        holoCard.querySelector('[data-holo-back]')?.toggleAttribute('inert', !nextFlipped);
+        hapticTap();
+        // Chỉ cho tự chấm điểm sau khi đã xem nghĩa.
+        const slideEl = holoCard.closest('.study-reel-slide');
+        slideEl?.querySelector('[data-study-reveal]')?.classList.toggle('hidden', nextFlipped);
+        slideEl?.querySelector('[data-study-rate-row]')?.classList.toggle('hidden', !nextFlipped);
       }
+      return;
+    }
+
+    const nextBtn = target.closest('[data-study-next]');
+    if (nextBtn) {
+      scrollToNextSlide(nextBtn.closest('.study-reel-slide'));
       return;
     }
 
@@ -2384,7 +2610,8 @@ export function mountStudyApp(container, ctx = {}) {
   };
 
   const onPointerMove = (e) => {
-    if (prefersReducedMotion()) return;
+    // Nghiêng thẻ theo con trỏ chỉ dành cho chuột; trên điện thoại ngón tay dùng để vuốt.
+    if (e.pointerType !== 'mouse' || e.buttons || prefersReducedMotion()) return;
     if (e.target?.closest?.('[data-action="edit"]')) return;
     const card = e.target?.closest?.('[data-study-holo-card]');
     if (!card) return;
@@ -2401,7 +2628,9 @@ export function mountStudyApp(container, ctx = {}) {
     const card = e.target?.closest?.('[data-study-holo-card]');
     if (!card) return;
     if (e.relatedTarget && card.contains(e.relatedTarget)) return;
-    card.style.transform = 'perspective(900px) rotateX(0deg) rotateY(0deg)';
+    if (e.pointerType === 'mouse' && !card.classList.contains('is-dragging') && !inFlightIds.has(String(card.closest('[data-card-id]')?.dataset.cardId || ''))) {
+      card.style.transform = '';
+    }
   };
 
   const onKeyDown = (e) => {
@@ -2416,6 +2645,18 @@ export function mountStudyApp(container, ctx = {}) {
   container.addEventListener('submit', onSubmit);
   container.addEventListener('pointermove', onPointerMove);
   container.addEventListener('pointerout', onPointerOut);
+  const unbindSwipe = bindSwipeCards(container, {
+    selector: '[data-study-holo-card]',
+    canSwipe: (card) => {
+      const slideId = card.getAttribute('data-slide-id');
+      return flippedCardSlideIds.has(slideId) && !doneSlides.has(slideId);
+    },
+    onCommit: (card, side) => {
+      const rating = side === 'right' ? 'master' : 'again';
+      const slideEl = card.closest('.study-reel-slide');
+      handleRateFlashcard(slideEl?.dataset.cardId, rating, slideEl?.querySelector(`[data-study-fc-rate="${rating}"]`));
+    },
+  });
   document.addEventListener('keydown', onKeyDown);
 
   refreshData();
@@ -2423,6 +2664,7 @@ export function mountStudyApp(container, ctx = {}) {
   return () => {
     isMounted = false;
     disconnectReflexObserver();
+    unbindSwipe();
     activeTimers.forEach((id) => window.clearTimeout(id));
     activeTimers.clear();
     activeFxNodes.forEach((node) => node.remove());

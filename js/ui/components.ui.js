@@ -11,7 +11,7 @@ const TOAST_VARIANTS = {
     success: {
         icon: 'check-circle-2',
         containerClass: 'bg-white border-emerald-200/90 text-slate-900',
-        iconWrapClass: 'bg-emerald-50 text-emerald-600',
+        iconWrapClass: 'bg-emerald-50 text-emerald-700',
         accentClass: 'bg-emerald-500',
         defaultTitle: 'Thành công',
     },
@@ -25,7 +25,7 @@ const TOAST_VARIANTS = {
     warning: {
         icon: 'alert-triangle',
         containerClass: 'bg-white border-amber-200/90 text-slate-900',
-        iconWrapClass: 'bg-amber-50 text-amber-600',
+        iconWrapClass: 'bg-amber-50 text-amber-700',
         accentClass: 'bg-amber-500',
         defaultTitle: 'Lưu ý',
     },
@@ -48,13 +48,13 @@ const MODAL_SIZE_CLASSES = {
 const CONFIRM_VARIANTS = {
     primary: {
         icon: 'help-circle',
-        iconWrapClass: 'bg-emerald-50 text-emerald-600 border-emerald-100',
+        iconWrapClass: 'bg-emerald-50 text-emerald-700 border-emerald-100',
         confirmBtnClass:
-            'bg-emerald-600 hover:bg-emerald-700 focus-visible:ring-emerald-500 text-white',
+            'bg-emerald-700 hover:bg-emerald-800 focus-visible:ring-emerald-500 text-white',
     },
     warning: {
         icon: 'alert-triangle',
-        iconWrapClass: 'bg-amber-50 text-amber-600 border-amber-100',
+        iconWrapClass: 'bg-amber-50 text-amber-700 border-amber-100',
         confirmBtnClass:
             'bg-amber-600 hover:bg-amber-700 focus-visible:ring-amber-500 text-white',
     },
@@ -243,21 +243,21 @@ export function showToast(optionsOrMessage, type = 'info', duration = 3500) {
 
     toastEl.innerHTML = `
         <div class="absolute inset-y-0 left-0 w-1 ${variant.accentClass}"></div>
-        <div class="flex items-start gap-3 p-3.5 pl-4">
+        <div class="flex ${title ? 'items-start' : 'items-center'} gap-3 py-2.5 pr-3 pl-4">
             <div class="w-8 h-8 rounded-[6px] flex items-center justify-center shrink-0 ${variant.iconWrapClass}">
                 <i data-lucide="${variant.icon}" class="w-4 h-4"></i>
             </div>
-            <div class="flex-1 min-w-0 pt-0.5">
+            <div class="flex-1 min-w-0">
                 ${
                     title
                         ? `<p class="text-[15px] font-bold leading-snug text-slate-900">${escapeHtml(title)}</p>`
                         : ''
                 }
-                <p class="text-[13px] font-medium leading-relaxed text-slate-600 ${title ? 'mt-0.5' : ''}">${escapeHtml(message)}</p>
+                <p class="${title ? 'mt-0.5 text-[13px] text-slate-600' : 'text-[15px] text-slate-800'} font-medium leading-snug">${escapeHtml(message)}</p>
             </div>
             ${
                 dismissible
-                    ? `<button type="button" data-toast-close class="w-11 h-11 min-w-[44px] min-h-[44px] -mr-2 -mt-1.5 rounded-[6px] inline-flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 active:scale-95 transition" aria-label="Đóng thông báo">
+                    ? `<button type="button" data-toast-close class="w-11 h-11 min-w-[44px] min-h-[44px] -mr-2 -my-1 shrink-0 rounded-[6px] inline-flex items-center justify-center text-slate-500 hover:text-slate-700 hover:bg-slate-100 active:scale-95 transition" aria-label="Đóng thông báo">
                            <i data-lucide="x" class="w-4 h-4"></i>
                        </button>`
                     : ''

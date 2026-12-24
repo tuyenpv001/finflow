@@ -1268,3 +1268,85 @@ export function computeStudyProgressStats(dailyLogs = [], nowDate = new Date()) 
   };
 }
 
+
+const WEEK_LABELS_MON_FIRST = Object.freeze(['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']);
+
+/**
+ * Bảy ngày của tuần hiện tại (thứ 2 đến chủ nhật) kèm trạng thái đã học.
+ * @param {Array<Record<string, unknown>>} [dailyLogs=[]]
+ * @param {Date|string|number} [nowDate=new Date()]
+ * @returns {Array<{ label: string, dateStr: string, studied: boolean, isToday: boolean, isFuture: boolean }>}
+ */
+export function buildStudyWeek(dailyLogs = [], nowDate = new Date()) {
+  const now = toValidDate(nowDate);
+  const todayStr = formatLocalDateISO(now);
+  const mondayStr = addDaysISO(todayStr, -((now.getDay() + 6) % 7));
+  const studiedDates = new Set(
+    (Array.isArray(dailyLogs) ? dailyLogs : [])
+      .filter((log) => log?.studyDate && isStudyDayCompleted(log))
+      .map((log) => formatLocalDateISO(log.studyDate))
+  );
+  return WEEK_LABELS_MON_FIRST.map((label, idx) => {
+    const dateStr = addDaysISO(mondayStr, idx);
+    return {
+      label,
+      dateStr,
+      studied: studiedDates.has(dateStr),
+      isToday: dateStr === todayStr,
+      isFuture: dateStr > todayStr,
+    };
+  });
+}
+
+/**
+ * Số thẻ ở từng mức nhớ (hộp 1 đến 5).
+ * @param {Array<Record<string, unknown>>} [flashcards=[]]
+ * @returns {Array<{ box: number, count: number }>}
+ */
+export function buildMemoryLadder(flashcards = []) {
+  const counts = new Array(SRS_LIMITS.MAX_BOX).fill(0);
+  for (const card of Array.isArray(flashcards) ? flashcards : []) {
+    if (!card) continue;
+    const box = clamp(Math.trunc(Number(card.box) || 1), SRS_LIMITS.MIN_BOX, SRS_LIMITS.MAX_BOX);
+    counts[box - 1] += 1;
+  }
+  return counts.map((count, idx) => ({ box: idx + 1, count }));
+}
+
+/**
+ * Số thẻ đang đến hạn và số thẻ sẽ đến hạn thêm trong ngày mai.
+ * @param {Array<Record<string, unknown>>} [flashcards=[]]
+ * @param {Date|string|number} [nowDate=new Date()]
+ * @returns {{ dueNow: number, dueLaterToday: number, dueTomorrow: number }}
+ */
+export function forecastDueCards(flashcards = [], nowDate = new Date()) {
+  const now = toValidDate(nowDate);
+  const todayStr = formatLocalDateISO(now);
+  const tomorrowStr = addDaysISO(todayStr, 1);
+  let dueNow = 0;
+  let dueLaterToday = 0;
+  let dueTomorrow = 0;
+  for (const card of Array.isArray(flashcards) ? flashcards : []) {
+    if (!card) continue;
+    if (isCardDueForSrs(card, now)) {
+      dueNow += 1;
+      continue;
+    }
+    const dueDate = card.nextReviewAt ? formatLocalDateISO(card.nextReviewAt) : '';
+    if (dueDate === todayStr) dueLaterToday += 1;
+    else if (dueDate === tomorrowStr) dueTomorrow += 1;
+  }
+  return { dueNow, dueLaterToday, dueTomorrow };
+}
+
+/**
+ * Diễn đạt khoảng cách tới lần ôn kế tiếp.
+ * @param {number} intervalDays
+ * @returns {string}
+ */
+export function formatNextReviewLabel(intervalDays) {
+  const days = Math.max(0, Math.trunc(Number(intervalDays) || 0));
+  if (days === 0) return `Gặp lại sau ${SRS_LIMITS.AGAIN_DELAY_MINUTES} phút`;
+  if (days === 1) return 'Gặp lại ngày mai';
+  return `Gặp lại sau ${days} ngày`;
+}

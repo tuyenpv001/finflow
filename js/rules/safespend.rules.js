@@ -28,15 +28,17 @@ function cleanZero(value) {
 }
 
 /**
- * Resolves the total deduplicated monthly budget for `monthKey`.
+ * Resolves the total deduplicated monthly budget for `monthKey` and which categories it covers.
+ * `categoryIds` is `null` when a budget without a category exists (budget applies to all spending).
  * @param {Array<object>} budgets
  * @param {string} monthKey
- * @returns {number}
+ * @returns {{ total: number, categoryIds: Set<string> | null }}
  */
-function resolveTotalMonthlyBudget(budgets, monthKey) {
-    if (!Array.isArray(budgets) || budgets.length === 0) return 0;
+function resolveMonthlyBudgetScope(budgets, monthKey) {
+    if (!Array.isArray(budgets) || budgets.length === 0) return { total: 0, categoryIds: new Set() };
 
     const deduped = new Map();
+    let hasGeneralBudget = false;
     for (let i = 0; i < budgets.length; i += 1) {
         const b = budgets[i];
         if (!b || typeof b !== 'object') continue;
@@ -50,10 +52,9 @@ function resolveTotalMonthlyBudget(budgets, monthKey) {
         if (rawLimit <= 0 || rawLimit > FORMAT_DEFAULTS.MAX_SAFE_AMOUNT) continue;
 
         const rawCatId = b.categoryId ?? b.category_id;
-        const key =
-            typeof rawCatId === 'string' && rawCatId.trim().length > 0
-                ? rawCatId.trim()
-                : `__budget_${i}`;
+        const hasCategory = typeof rawCatId === 'string' && rawCatId.trim().length > 0;
+        if (!hasCategory) hasGeneralBudget = true;
+        const key = hasCategory ? rawCatId.trim() : `__budget_${i}`;
 
         deduped.set(key, Math.round(rawLimit));
     }
@@ -62,7 +63,7 @@ function resolveTotalMonthlyBudget(budgets, monthKey) {
     for (const limit of deduped.values()) {
         total += limit;
     }
-    return total;
+    return { total, categoryIds: hasGeneralBudget ? null : new Set(deduped.keys()) };
 }
 
 /**
@@ -107,7 +108,10 @@ export function calculateDailySafeToSpend({
     const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
     const remainingDays = Math.max(1, daysInMonth - day + 1);
 
-    const totalMonthlyBudget = resolveTotalMonthlyBudget(budgets, monthKey);
+    const { total: totalMonthlyBudget, categoryIds: budgetedCategoryIds } = resolveMonthlyBudgetScope(
+        budgets,
+        monthKey
+    );
 
     let spentBeforeToday = 0;
     let spentToday = 0;
@@ -116,6 +120,14 @@ export function calculateDailySafeToSpend({
         for (const tx of transactions) {
             if (!tx || typeof tx !== 'object') continue;
             if (tx.type !== TRANSACTION_TYPES.EXPENSE) continue;
+            // Chỉ tính khoản chi thuộc danh mục có ngân sách, khớp với màn Kế hoạch > Ngân sách.
+            if (
+                totalMonthlyBudget > 0 &&
+                budgetedCategoryIds &&
+                !budgetedCategoryIds.has(String(tx.categoryId ?? tx.category?.id ?? tx.category ?? ''))
+            ) {
+                continue;
+            }
 
             const amount = normalizeSafeNumber(tx.amount, 0);
             if (amount <= 0 || amount > FORMAT_DEFAULTS.MAX_SAFE_AMOUNT) continue;

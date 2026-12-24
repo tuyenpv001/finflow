@@ -324,3 +324,55 @@ export function getRoulettePool(reviews = [], domainFilter = 'all') {
   );
 }
 
+
+/**
+ * Tra sổ trước khi mua: tìm món khớp nhất và trả lời theo chính đánh giá cũ.
+ * Khớp tên được ưu tiên hơn khớp nơi mua; không tra trong ghi chú để tránh trả lời nhầm món.
+ * @param {Array<object>} [reviews=[]]
+ * @param {string} [query='']
+ * @returns {{ review: object, verdict: string, matchedBy: 'name' | 'vendor', otherCount: number } | null}
+ */
+export function findPurchaseAnswer(reviews = [], query = '') {
+  const q = normalizeVietnamese(query);
+  if (q.length < 2) return null;
+
+  const scored = [];
+  for (const review of Array.isArray(reviews) ? reviews : []) {
+    if (!review) continue;
+    const name = normalizeVietnamese(review.itemName ?? '');
+    const vendor = normalizeVietnamese(review.vendorOrLocation ?? '');
+    const isWordStart = (text) => ` ${text}`.includes(` ${q}`);
+    let score = 0;
+    if (name === q) score = 5;
+    else if (name.startsWith(q)) score = 4;
+    else if (isWordStart(name)) score = 3;
+    else if (isWordStart(vendor)) score = 1;
+    if (score > 0) scored.push({ review, score });
+  }
+  if (!scored.length) return null;
+
+  scored.sort((a, b) => {
+    if (a.score !== b.score) return b.score - a.score;
+    return String(b.review.createdAt || '').localeCompare(String(a.review.createdAt || ''));
+  });
+  const best = scored[0];
+  return {
+    review: best.review,
+    verdict: VALID_VERDICT_SET.has(best.review.verdict) ? best.review.verdict : REVIEW_VERDICTS.NEUTRAL,
+    matchedBy: best.score >= 3 ? 'name' : 'vendor',
+    otherCount: scored.length - 1,
+  };
+}
+
+/**
+ * Các món Chân ái được dùng lại nhiều nhất (từ 2 lần trở lên).
+ * @param {Array<object>} [reviews=[]]
+ * @param {number} [limit=5]
+ * @returns {Array<object>}
+ */
+export function rankFavoriteReviews(reviews = [], limit = 5) {
+  return (Array.isArray(reviews) ? reviews : [])
+    .filter((r) => r && r.verdict === REVIEW_VERDICTS.REPEAT && Number(r.usesCount) >= 2)
+    .sort((a, b) => Number(b.usesCount) - Number(a.usesCount))
+    .slice(0, Math.max(0, limit));
+}

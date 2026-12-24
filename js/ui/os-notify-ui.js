@@ -19,6 +19,7 @@ import {
   getNotifySettings,
   getUnreadCount,
   getWebPushSupportStatus,
+  isDeviceNotifyEnabled,
   markAllAsRead,
   markAsRead,
   saveNotifySettings,
@@ -26,36 +27,13 @@ import {
   unsubscribeWebPush,
 } from '../services/notify.service.js';
 
-const TEST_NOTIFICATION_TEMPLATES = [
-  {
-    app_id: 'finflow',
-    type: 'freeze_48h_done',
-    title: 'Kho đóng băng 48h đã mở khóa',
-    body: 'Bạn có 1 món đồ hết thời gian chờ 48 giờ. Kiểm tra lại xem có thực sự cần mua không nhé.',
-    action_payload: { app: 'finflow', tab: 'guard' },
-  },
-  {
-    app_id: 'reviews',
-    type: 'review_pending',
-    title: 'Có món mới chờ đánh giá',
-    body: 'Bạn vừa chi cho một địa điểm/món đồ mới. Ghi lại trải nghiệm vào Sổ Đánh Giá ngay.',
-    action_payload: { app: 'reviews', tab: 'pending' },
-  },
-  {
-    app_id: 'calendar',
-    type: 'maint_low_hp',
-    title: 'Lịch bảo trì sắp đến hạn',
-    body: 'Có hạng mục bảo trì định kỳ giảm xuống dưới ngưỡng an toàn. Mở Lịch & Bảo Trì để xử lý.',
-    action_payload: { app: 'calendar', view: 'upcoming' },
-  },
-  {
-    app_id: 'study',
-    type: 'streak_risk',
-    title: 'Giữ chuỗi học tập hôm nay',
-    body: 'Chỉ còn vài giờ nữa là hết ngày. Lướt nhanh 3 thẻ kiến thức để giữ streak nhé.',
-    action_payload: { app: 'study', mode: 'reels' },
-  },
-];
+const TEST_NOTIFICATION = {
+  app_id: 'os',
+  type: 'test',
+  title: 'Thông báo thử',
+  body: 'Máy này nhận được nhắc việc rồi.',
+  action_payload: {},
+};
 
 let drawerState = {
   isOpen: false,
@@ -71,7 +49,6 @@ let drawerState = {
   notifications: [],
   unreadCount: 0,
   settings: normalizeNotifySettings(DEFAULT_NOTIFY_SETTINGS),
-  testTemplateIdx: 0,
 };
 
 let onNavigateCallback = null;
@@ -201,7 +178,7 @@ function renderListTabMarkup() {
         </div>
         <p class="text-[15px] font-bold text-white">Chưa có thông báo nào</p>
         <p class="text-[13px] text-slate-400 leading-relaxed">
-          Nhấn "Tạo thông báo test" bên trên để kiểm tra luồng In-App &amp; điều hướng nhanh giữa các ứng dụng.
+          Nhắc lịch, bảo trì và thẻ đến hạn sẽ hiện ở đây.
         </p>
       </div>
     `;
@@ -209,7 +186,25 @@ function renderListTabMarkup() {
     bodyHtml = `<div class="space-y-2.5">${items.map(renderNotificationItemMarkup).join('')}</div>`;
   }
 
+  const enableHtml = isDeviceNotifyEnabled()
+    ? ''
+    : `
+      <div class="mb-3 p-3.5 rounded-[6px] bg-slate-800/70 border border-slate-700/80 space-y-3">
+        <p class="text-[15px] font-bold text-white">Máy này chưa bật nhắc việc</p>
+        <button
+          type="button"
+          data-notify-toggle-push
+          ${drawerState.togglingPush ? 'disabled' : ''}
+          class="w-full min-h-[44px] px-4 rounded-[6px] bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-white text-[15px] font-bold inline-flex items-center justify-center gap-2 transition"
+        >
+          <i data-lucide="bell-ring" class="w-4 h-4"></i>
+          <span>${drawerState.togglingPush ? 'Đang bật...' : 'Bật nhắc việc'}</span>
+        </button>
+      </div>
+    `;
+
   return `
+    ${enableHtml}
     <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
       <button
         type="button"
@@ -219,16 +214,6 @@ function renderListTabMarkup() {
       >
         <i data-lucide="check-check" class="w-4 h-4 text-emerald-400"></i>
         <span>${drawerState.markingAll ? 'Đang xử lý...' : 'Đọc tất cả'}</span>
-      </button>
-
-      <button
-        type="button"
-        data-notify-create-test
-        ${drawerState.creatingTest ? 'disabled' : ''}
-        class="min-h-[44px] px-3 py-2 rounded-[6px] bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 disabled:opacity-50 text-[13px] font-bold text-emerald-300 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition"
-      >
-        <i data-lucide="sparkles" class="w-4 h-4"></i>
-        <span>${drawerState.creatingTest ? 'Đang tạo...' : 'Tạo thông báo test'}</span>
       </button>
     </div>
 
@@ -249,6 +234,7 @@ function renderSettingsTabMarkup() {
 
   const s = drawerState.settings;
   const support = getWebPushSupportStatus();
+  const deviceOn = isDeviceNotifyEnabled();
   const quietNow = isQuietHours(new Date(), s.quiet_start, s.quiet_end);
 
   const appTogglesHtml = NOTIFY_SETTINGS_APP_KEYS.map((appKey) => {
@@ -284,31 +270,36 @@ function renderSettingsTabMarkup() {
         <div class="flex items-center justify-between gap-3">
           <div class="flex-1 min-w-0">
             <div class="flex items-center gap-2">
-              <span class="text-[15px] font-bold text-white truncate">Web Push (PWA)</span>
+              <span class="text-[15px] font-bold text-white truncate">Nhắc trên máy này</span>
               <span class="px-2 py-0.5 rounded-[6px] text-[13px] font-bold whitespace-nowrap shrink-0 ${
-                support.hasVapidKey
+                deviceOn
                   ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
                   : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
               }">
-                ${support.hasVapidKey ? 'Sẵn sàng' : 'Chờ VAPID Key'}
+                ${deviceOn ? 'Đang bật' : support.permission === 'denied' ? 'Bị chặn' : 'Đang tắt'}
               </span>
             </div>
-            <p class="text-[13px] text-slate-400 mt-0.5">Nhận thông báo đẩy ngay cả khi đóng trình duyệt.</p>
+            <p class="text-[13px] text-slate-400 mt-0.5">Lịch, bảo trì và thẻ học đến hạn.</p>
           </div>
           ${renderToggleSwitch({
             attr: 'data-notify-toggle-push',
-            checked: Boolean(s.web_push_enabled),
+            checked: deviceOn,
             disabled: drawerState.togglingPush,
-            label: 'Bật hoặc tắt Web Push PWA',
+            label: 'Bật hoặc tắt nhắc việc trên máy này',
           })}
         </div>
-
-        <div class="p-2.5 rounded-[6px] bg-slate-900/80 border border-slate-800 text-[13px] text-slate-300 leading-relaxed flex items-start gap-2">
+        ${
+          support.isIos && !support.isStandalone
+            ? `<div class="p-2.5 rounded-[6px] bg-slate-900/80 border border-slate-800 text-[13px] text-slate-300 leading-relaxed flex items-start gap-2">
           <i data-lucide="smartphone" class="w-4 h-4 text-sky-400 shrink-0 mt-0.5"></i>
           <span>
-            <strong class="text-white">Hướng dẫn iOS:</strong> Mở trang bằng Safari → bấm <strong class="text-white">Chia sẻ</strong> → chọn <strong class="text-white">Thêm vào Màn hình chính (Add to Home Screen)</strong> để bật Web Push.
+            <strong class="text-white">Trên iPhone:</strong> Mở trang bằng Safari → bấm <strong class="text-white">Chia sẻ</strong> → chọn <strong class="text-white">Thêm vào Màn hình chính</strong>, rồi bật từ biểu tượng mới.
           </span>
-        </div>
+        </div>`
+            : support.permission === 'denied'
+              ? '<p class="p-2.5 rounded-[6px] bg-slate-900/80 border border-slate-800 text-[13px] text-slate-300 leading-relaxed">Trình duyệt đang chặn. Mở cài đặt trang web, cho phép Thông báo rồi bật lại.</p>'
+              : ''
+        }
       </section>
 
       <!-- Giờ yên lặng -->
@@ -316,7 +307,7 @@ function renderSettingsTabMarkup() {
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
             <h3 class="text-[15px] font-bold text-white truncate">Giờ yên lặng</h3>
-            <p class="text-[13px] text-slate-400 truncate">Tạm hoãn thông báo ngoài giờ sinh hoạt</p>
+            <p class="text-[13px] text-slate-400 truncate">Không báo trong giờ này</p>
           </div>
           <span class="px-2 py-0.5 rounded-[6px] text-[13px] font-bold whitespace-nowrap shrink-0 ${
             quietNow
@@ -365,7 +356,7 @@ function renderSettingsTabMarkup() {
             <div class="min-w-0">
               <div class="flex items-center gap-1.5">
                 <span class="text-[15px] font-bold text-white truncate">Telegram Bot</span>
-                <span class="px-2 py-0.5 rounded-[6px] bg-sky-500/20 text-sky-300 border border-sky-500/30 text-[13px] font-bold whitespace-nowrap shrink-0">Phase 2</span>
+                <span class="px-2 py-0.5 rounded-[6px] bg-sky-500/20 text-sky-300 border border-sky-500/30 text-[13px] font-bold whitespace-nowrap shrink-0">Sắp có</span>
               </div>
               <p class="text-[13px] text-slate-400 truncate">Chuyển tiếp cảnh báo qua Telegram</p>
             </div>
@@ -394,10 +385,20 @@ function renderSettingsTabMarkup() {
         type="button"
         data-notify-save-settings
         ${drawerState.savingSettings ? 'disabled' : ''}
-        class="w-full min-h-[44px] px-4 py-2.5 rounded-[6px] bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-[15px] font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition"
+        class="w-full min-h-[44px] px-4 py-2.5 rounded-[6px] bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-white text-[15px] font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition"
       >
         <i data-lucide="save" class="w-4 h-4"></i>
         <span>${drawerState.savingSettings ? 'Đang lưu...' : 'Lưu cài đặt'}</span>
+      </button>
+
+      <button
+        type="button"
+        data-notify-create-test
+        ${drawerState.creatingTest ? 'disabled' : ''}
+        class="min-h-[44px] w-full px-3 py-2 rounded-[6px] bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 disabled:opacity-50 text-[13px] font-bold text-emerald-300 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition"
+      >
+        <i data-lucide="sparkles" class="w-4 h-4"></i>
+        <span>${drawerState.creatingTest ? 'Đang tạo...' : 'Gửi thử một thông báo'}</span>
       </button>
     </div>
   `;
@@ -437,7 +438,7 @@ function renderDrawer() {
                   : ''
               }
             </div>
-            <p class="text-[13px] text-slate-400 truncate">Personal Life OS • Thông báo hợp nhất</p>
+            <p class="text-[13px] text-slate-400 truncate">Nhắc việc từ mọi ứng dụng</p>
           </div>
         </div>
         <button
@@ -594,26 +595,21 @@ async function handleCreateTestNotification() {
   renderDrawer();
 
   try {
-    const tpl =
-      TEST_NOTIFICATION_TEMPLATES[
-        drawerState.testTemplateIdx % TEST_NOTIFICATION_TEMPLATES.length
-      ];
-    drawerState.testTemplateIdx += 1;
-
+    // Hỏi quyền trước mọi lời gọi mạng, nếu không iPhone sẽ không hiện hộp thoại.
+    const device = isDeviceNotifyEnabled() ? { ok: true } : await subscribeWebPush();
     const created = await createNotification({
-      ...tpl,
-      dedupe_key: buildDedupeKey(tpl.app_id, `${tpl.type}_test`, String(Date.now())),
-      scheduled_at: new Date().toISOString(),
+      ...TEST_NOTIFICATION,
+      dedupe_key: buildDedupeKey('os', 'test', String(Date.now())),
     });
-
-    drawerState.notifications = [
-      created,
-      ...drawerState.notifications.filter((n) => n.id !== created.id),
-    ];
-    emitUnreadCount(drawerState.notifications.filter((n) => !n.is_read).length);
-    showToast('Đã tạo thông báo test mới.', 'success');
+    if (created) drawerState.notifications = [created, ...drawerState.notifications];
+    emitUnreadCount(drawerState.unreadCount + 1);
+    if (device.ok) {
+      showToast('Đã gửi. Không thấy thì kiểm tra chế độ Không làm phiền của máy.', 'success', 4500);
+    } else {
+      showToast(device.message, 'warning', 6000);
+    }
   } catch (err) {
-    showToast(err?.message || 'Không thể tạo thông báo test.', 'error');
+    showToast(err?.message || 'Không thể gửi thông báo thử.', 'error');
   } finally {
     drawerState.creatingTest = false;
     renderDrawer();
@@ -623,27 +619,22 @@ async function handleCreateTestNotification() {
 async function handleToggleWebPush() {
   if (drawerState.togglingPush) return;
   captureSettingsDraftFromDom();
-  const nextEnabled = !drawerState.settings.web_push_enabled;
+  const wasEnabled = isDeviceNotifyEnabled();
   drawerState.togglingPush = true;
   renderDrawer();
 
   try {
-    if (nextEnabled) {
-      const result = await subscribeWebPush();
-      if (!result.ok) {
-        drawerState.settings.web_push_enabled = false;
-        showToast(result.message || 'Không thể bật Web Push.', 'warning', 4500);
-      } else {
-        drawerState.settings.web_push_enabled = true;
-        showToast(result.message || 'Đã bật Web Push PWA.', 'success');
-      }
-    } else {
+    if (wasEnabled) {
       const result = await unsubscribeWebPush();
-      drawerState.settings.web_push_enabled = false;
-      showToast(result.message || 'Đã tắt Web Push PWA.', 'info');
+      drawerState.settings.web_push_enabled = result.hasOtherDevices;
+      showToast(result.message, 'info');
+    } else {
+      const result = await subscribeWebPush();
+      if (result.pushReady) drawerState.settings.web_push_enabled = true;
+      showToast(result.message, result.ok && result.pushReady ? 'success' : 'warning', 6000);
     }
   } catch (err) {
-    showToast(err?.message || 'Lỗi xử lý Web Push.', 'error');
+    showToast(err?.message || 'Không thể đổi cài đặt thông báo.', 'error');
   } finally {
     drawerState.togglingPush = false;
     renderDrawer();

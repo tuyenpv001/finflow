@@ -4,3 +4,6 @@ Thumbs.db
 .env.local
 node_modules/
 
+
+# Khóa riêng của Web Push, không đưa lên Git
+supabase/.env*

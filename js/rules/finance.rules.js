@@ -65,7 +65,7 @@ export const DEFAULT_CATEGORIES = Object.freeze([
  * @param {unknown} value
  * @returns {string}
  */
-function normalizeSearchText(value) {
+export function normalizeSearchText(value) {
     if (typeof value !== 'string') return '';
     return value
         .normalize('NFD')
